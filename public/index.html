@@ -74,6 +74,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .links a{display:inline-flex;align-items:center;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--ink);text-decoration:none;background:var(--card)}
 .links a:hover{border-color:var(--accent)}
 .links a.go{background:var(--hi);border-color:var(--hi);color:#1a1a1a;font-weight:700}
+.links a.nv{border-color:#03c75a;color:#03a64b;font-weight:700}
 .empty{padding:28px 16px;color:var(--sub);text-align:center;font-size:14px}
 .mapwrap{position:relative;min-height:0}
 #map{position:absolute;inset:0;overflow:hidden;background:light-dark(#dde2e8,#1b1f26)}
@@ -515,7 +516,30 @@ function nearestOnPath(p, path, cum) {
 }
 
 // ---------- 결과 표시 ----------
-const linkTo = (p) => `https://map.kakao.com/link/to/${encodeURIComponent(cleanName(p.name))},${p.y},${p.x}`;
+// 네이버지도 앱 (nmap://). appname은 필수: 앱이면 패키지명, 웹이면 페이지 주소
+const NAVER_APP = NATIVE ? 'com.silkmini.gaseungil' : location.origin;
+const enc = encodeURIComponent;
+// 출발지를 비우면 네이버지도가 현재 위치에서 출발하는 자동차 길찾기를 띄워요
+const naverRoute = (p) => `nmap://route/car?dlat=${p.y}&dlng=${p.x}&dname=${enc(p.name)}&appname=${enc(NAVER_APP)}`;
+const naverPlace = (p) => `nmap://search?query=${enc(p.name)}&appname=${enc(NAVER_APP)}`;
+const naverWeb = (p) => `https://map.naver.com/p/search/${enc(p.name)}`;
+
+// 네이버지도 앱을 열고, 1.5초 안에 앱으로 안 넘어가면(미설치) 설치 화면이나 웹 지도로 보냄
+function openNaver(url, webUrl) {
+  let left = false;
+  const onHide = () => { if (document.hidden) left = true; };
+  document.addEventListener('visibilitychange', onHide);
+  addEventListener('pagehide', onHide);
+  location.href = url;
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    removeEventListener('pagehide', onHide);
+    if (left || document.hidden) return;
+    const android = /Android/i.test(navigator.userAgent);
+    if (NATIVE || android) location.href = 'market://details?id=com.nhn.android.nmap';
+    else window.open(webUrl, '_blank', 'noopener');
+  }, 1500);
+}
 const seg = (n, x, y) => `${encodeURIComponent(cleanName(n))},${y},${x}`;
 const linkVia = (p) => `https://map.kakao.com/link/by/car/${seg(state.from.name, state.from.x, state.from.y)}/${seg(p.name, p.x, p.y)}/${seg(state.to.name, state.to.x, state.to.y)}`;
 
@@ -533,8 +557,8 @@ function render(list, final) {
         <div class="addr">${esc(p.category)}${p.category && p.address ? ' · ' : ''}${esc(p.address)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
         <div class="links">
           <a class="go" href="${esc(linkVia(p))}" target="_blank" rel="noopener">들렀다 가기</a>
-          <a href="${esc(linkTo(p))}" target="_blank" rel="noopener">여기로 길안내</a>
-          ${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">상세정보</a>` : ''}
+          <a href="${esc(naverRoute(p))}" data-naver="${i}">여기로 길안내</a>
+          <a class="nv" href="${esc(naverPlace(p))}" data-naver="${i}">네이버지도로 열기</a>
         </div>
       </div>
     </li>`).join('') : `<li class="empty">${final ? '경로 주변에서 찾지 못했어요. 거리를 넓히거나 다른 검색어를 써 보세요.' : '찾는 중…'}</li>`;
@@ -543,6 +567,12 @@ function render(list, final) {
 
 $('#results').addEventListener('click', (e) => {
   const a = e.target.closest('a');
+  if (a && a.dataset.naver !== undefined) {
+    e.preventDefault();
+    const p = state.results[+a.dataset.naver];
+    if (p) openNaver(a.getAttribute('href'), naverWeb(p));
+    return;
+  }
   if (a) {
     // 앱에서는 링크를 카카오맵 앱/브라우저로 넘김
     if (NATIVE) { e.preventDefault(); location.href = a.href; }
