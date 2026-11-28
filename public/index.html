@@ -180,7 +180,7 @@ body{padding-top:var(--sat);padding-bottom:var(--sab)}
     <label class="kf">REST API 키<input id="kRest" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="길찾기·장소검색용"></label>
     <label class="kf">JavaScript 키<input id="kJs" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="지도 표시용"></label>
     <ul class="hint">
-      <li><b>플랫폼 &gt; Web &gt; 사이트 도메인</b>에 <b id="origin">https://localhost</b> 를 등록해야 지도가 보여요.</li>
+      <li><b>앱 &gt; 플랫폼 키 &gt; JavaScript 키 &gt; JavaScript SDK 도메인</b>에 <b id="origin">https://localhost</b> 를 등록해야 지도가 보여요.</li>
       <li>앱 설정에서 <b>카카오맵</b> 사용을 켜야 검색이 돼요.</li>
     </ul>
     <div class="btns"><button type="button" id="setCancel">닫기</button><button type="button" id="setSave">저장</button></div>
@@ -371,7 +371,7 @@ async function initMap() {
     map = null;
     $('#map').innerHTML = (NATIVE && e.message === 'nokey')
       ? `<div class="maperr"><div>설정(오른쪽 위 톱니바퀴)에서 카카오 키를 넣으면 지도가 보여요.</div></div>`
-      : `<div class="maperr"><div>지도를 불러오지 못했어요.<br>카카오 디벨로퍼스 &gt; 내 앱 &gt; 플랫폼 &gt; Web 사이트 도메인에<br><b>${esc(location.origin)}</b><br>를 등록했는지, JavaScript 키가 맞는지 확인해 주세요.<br>지도 없이 목록 검색은 계속 쓸 수 있어요.</div></div>`;
+      : `<div class="maperr"><div>지도를 불러오지 못했어요.<br>카카오 디벨로퍼스 &gt; 앱 &gt; 플랫폼 키 &gt; JavaScript 키 &gt; JavaScript SDK 도메인에<br><b>${esc(location.origin)}</b><br>를 등록했는지, JavaScript 키가 맞는지 확인해 주세요.<br>지도 없이 목록 검색은 계속 쓸 수 있어요.</div></div>`;
   }
 }
 

@@ -255,5 +255,5 @@ server.listen(PORT, HOST, () => {
       if (a.family === 'IPv4' && !a.internal) console.log(`  같은 와이파이:  http://${a.address}:${PORT}`);
     }
   }
-  console.log('\n위 주소들을 카카오 디벨로퍼스 > 플랫폼 > Web 사이트 도메인에 등록해야 지도가 보여요.\n');
+  console.log('\n위 주소들을 카카오 디벨로퍼스 > 앱 > 플랫폼 키 > JavaScript 키 > JavaScript SDK 도메인에 등록해야 지도가 보여요.\n');
 });
