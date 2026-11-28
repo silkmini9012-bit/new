@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">가는길에</string>
+    <string name="title_activity_main">가는길에</string>
+    <string name="package_name">com.silkmini.gaseungil</string>
+    <string name="custom_url_scheme">com.silkmini.gaseungil</string>
+</resources>

@@ -1,0 +1,20 @@
+{
+  "name": "gaseungil",
+  "version": "1.0.0",
+  "private": true,
+  "description": "가는길에 - 출발지에서 도착지까지 경로 전체 주변의 장소를 찾는 앱 (카카오맵)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "sync": "cap sync android"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2"
+  },
+  "license": "MIT"
+}
