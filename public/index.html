@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f4fd8">
 <title>가는길에 · 경로 주변 찾기</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 /*
   VOICE   차분하고 실용적인 길안내 도구
@@ -82,7 +83,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .maperr b{color:var(--ink);word-break:break-all}
 .pin{display:grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border:2px solid #fff;border-radius:13px;background:var(--accent);color:#fff;font:700 12px/1 system-ui,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer;transform:translateY(-2px)}
 .pin.on{background:var(--hi);color:#1a1a1a;transform:translateY(-2px) scale(1.25);position:relative;z-index:10}
-.end{padding:4px 9px;border-radius:6px;font:700 12px/1.2 system-ui,sans-serif;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.end{white-space:nowrap;padding:4px 9px;border-radius:6px;font:700 12px/1.2 system-ui,sans-serif;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .end.s{background:#1a7f37}.end.e{background:#c62828}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 #gear{margin:-6px -8px 0 0}
@@ -100,6 +101,20 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 #setSave{background:var(--accent);border-color:var(--accent);color:#fff}
 :root{--sat:max(env(safe-area-inset-top),var(--safe-area-inset-top,0px));--sab:max(env(safe-area-inset-bottom),var(--safe-area-inset-bottom,0px))}
 body{padding-top:var(--sat);padding-bottom:var(--sab)}
+h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
+.steps{margin:4px 0 14px;padding:0;list-style:none;display:grid;gap:10px}
+.steps li{display:grid;gap:4px}
+.steps span{font-size:13px;color:var(--sub);line-height:1.5}
+.steps b{color:var(--ink)}
+.stepbtn{height:44px;padding:0 14px;border:1px solid var(--accent);border-radius:10px;background:transparent;color:var(--accent);font-weight:700;text-align:left;cursor:pointer}
+.krow{display:flex;gap:8px;margin-top:4px}
+.krow input{flex:1;height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font:15px ui-monospace,monospace}
+#pasteBtn{flex:none;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:700;cursor:pointer}
+.keymsg{min-height:20px;margin:8px 0 6px;font-size:13px;color:var(--sub)}
+.keymsg.ok{color:#1a7f37;font-weight:700}.keymsg.err{color:var(--err)}
+.note{margin:0 0 14px;font-size:12px;color:var(--sub)}
+.lf{background:none;border:0}
+.leaflet-container{font:inherit;background:light-dark(#dde2e8,#1b1f26)}
 @media (max-width:820px){
   .app{display:flex;flex-direction:column;height:auto;min-height:100dvh}
   .side{display:contents}
@@ -124,7 +139,7 @@ body{padding-top:var(--sat);padding-bottom:var(--sab)}
       <div class="ends">
         <div class="field">
           <label for="from">출발</label>
-          <input id="from" placeholder="예: 서울역" enterkeyhint="next">
+          <input id="from" placeholder="비워두면 내 위치에서 출발" enterkeyhint="next">
           <button type="button" class="icon" id="myloc" title="내 위치에서 출발" aria-label="내 위치에서 출발">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
           </button>
@@ -141,7 +156,7 @@ body{padding-top:var(--sat);padding-bottom:var(--sab)}
       </div>
 
       <div class="qbox">
-        <input id="q" placeholder="찾을 곳 (예: 맥도날드, 주유소)" enterkeyhint="search" aria-label="찾을 곳">
+        <input id="q" placeholder="찾을 곳 (예: 슈퍼차저, 맥도날드)" enterkeyhint="search" aria-label="찾을 곳">
         <div class="chips" id="chips"></div>
       </div>
 
@@ -176,24 +191,33 @@ body{padding-top:var(--sat);padding-bottom:var(--sab)}
 
 <div class="sheet" id="settings" hidden>
   <div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="setTitle">
-    <h2 id="setTitle">카카오 키 설정</h2>
-    <p>developers.kakao.com &gt; 내 애플리케이션 &gt; <b>앱 키</b>에서 복사해 넣으세요. 키는 이 폰에만 저장돼요.</p>
-    <label class="kf">REST API 키<input id="kRest" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="길찾기·장소검색용"></label>
-    <label class="kf">JavaScript 키<input id="kJs" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="지도 표시용"></label>
-    <ul class="hint">
-      <li><b>앱 &gt; 플랫폼 키 &gt; JavaScript 키 &gt; JavaScript SDK 도메인</b>에 <b id="origin">https://localhost</b> 를 등록해야 지도가 보여요.</li>
-      <li>앱 설정에서 <b>카카오맵</b> 사용을 켜야 검색이 돼요.</li>
-    </ul>
-    <div class="btns"><button type="button" id="setCancel">닫기</button><button type="button" id="setSave">저장</button></div>
+    <h2 id="setTitle">카카오 연결하기 <small>1분이면 돼요</small></h2>
+    <ol class="steps">
+      <li><button type="button" class="stepbtn" data-go="console">① 카카오 디벨로퍼스 열기</button>
+        <span>카카오 로그인 → <b>앱 추가</b> (이름은 아무거나). 이미 앱이 있으면 그 앱을 눌러요.</span></li>
+      <li><button type="button" class="stepbtn" data-go="console">② 카카오맵 사용 켜기</button>
+        <span>앱 왼쪽 메뉴 <b>카카오맵</b> → 사용 설정 <b>ON</b></span></li>
+      <li><button type="button" class="stepbtn" data-go="console">③ REST API 키 복사하기</button>
+        <span>왼쪽 메뉴 <b>앱 → 플랫폼 키</b> → REST API 키 옆 <b>복사</b> 버튼. 이 앱으로 돌아오면 <b>자동으로 붙여넣고 확인</b>해요.</span></li>
+    </ol>
+    <label class="kf" for="kRest">REST API 키</label>
+    <div class="krow">
+      <input id="kRest" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="복사해 오면 자동으로 들어가요" inputmode="text">
+      <button type="button" id="pasteBtn">붙여넣기</button>
+    </div>
+    <p id="keyMsg" class="keymsg" role="status" aria-live="polite"></p>
+    <p class="note">지도는 키 없이 보여요. 도메인이나 JavaScript 키 등록은 필요 없어요. 키는 이 폰에만 저장돼요.</p>
+    <div class="btns"><button type="button" id="setCancel">닫기</button><button type="button" id="setSave">확인하고 저장</button></div>
   </div>
 </div>
 
+<script src="vendor/leaflet.js"></script>
 <script src="capacitor.js"></script>
 <script>
 {
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const PRESETS = ['맥도날드', '주유소', '편의점', '화장실', '휴게소', '카페', '스타벅스', '전기차충전소'];
+const PRESETS = ['슈퍼차저', '맥도날드', '주유소', '편의점', '화장실', '휴게소', '카페', '스타벅스', '전기차충전소'];
 const MAX_SAMPLES = 300;   // 경로 위 검색 지점 최대 개수
 const CONCURRENCY = 4;     // 동시에 보내는 요청 수
 const MAX_SHOW = 500;      // 지도/목록에 표시할 최대 개수
@@ -254,7 +278,6 @@ function slimPlace(d) {
 const nearbyCache = new Map();
 
 const backend = NATIVE ? {
-  async jsKey() { const k = (getKeys().js || '').trim(); if (!k) throw new Error('nokey'); return k; },
   async search(q, c) {
     const p = new URLSearchParams({ query: q.slice(0, 100), size: '10' });
     if (c) { p.set('x', String(c[0])); p.set('y', String(c[1])); }
@@ -297,7 +320,6 @@ const backend = NATIVE ? {
     return res;
   },
 } : {
-  async jsKey() { return (await api('/api/config')).jsKey; },
   async search(q, c) {
     const qs = new URLSearchParams({ q });
     if (c) { qs.set('x', String(c[0])); qs.set('y', String(c[1])); }
@@ -307,22 +329,72 @@ const backend = NATIVE ? {
   nearby(q, x, y, radius, pages) { return api('/api/nearby?' + new URLSearchParams({ q, x: x.toFixed(6), y: y.toFixed(6), radius, pages })); },
 };
 
-// ---------- 키 설정 (앱 전용) ----------
+// ---------- 카카오 키 설정 (앱 전용): 링크로 이동 → 복사 → 돌아오면 자동 붙여넣기 → 자동 확인 ----------
+const KEY_RE = /\b[0-9a-f]{32}\b/i;
+const KAKAO_CONSOLE = 'https://developers.kakao.com/console/app';
+let clipPlugin = null;
+function clipboard() {
+  if (clipPlugin) return clipPlugin;
+  const ce = window.capacitorExports;
+  if (NATIVE && ce && ce.registerPlugin) clipPlugin = ce.registerPlugin('Clipboard');
+  return clipPlugin;
+}
+async function readClipboard() {
+  try {
+    const c = clipboard();
+    if (c) { const r = await c.read(); return (r && r.value) || ''; }
+    if (navigator.clipboard && navigator.clipboard.readText) return await navigator.clipboard.readText();
+  } catch {}
+  return '';
+}
+function setKeyMsg(msg, kind) { const el = $('#keyMsg'); el.textContent = msg; el.className = 'keymsg ' + (kind || ''); }
 function openSettings() {
   if (!NATIVE) return;
-  const k = getKeys();
-  $('#kRest').value = k.rest || '';
-  $('#kJs').value = k.js || '';
-  $('#origin').textContent = location.origin;
+  $('#kRest').value = getKeys().rest || '';
+  setKeyMsg($('#kRest').value ? '저장된 키가 있어요. 바꾸려면 새 키를 복사해 오세요.' : '키를 복사해서 돌아오면 자동으로 붙여넣고 확인해요.');
   $('#settings').hidden = false;
+  tryAutoPaste();
 }
-function saveSettings() {
-  const old = getKeys();
-  const k = { rest: $('#kRest').value.trim(), js: $('#kJs').value.trim() };
-  setKeys(k);
-  $('#settings').hidden = true;
-  if (k.js !== (old.js || '') || !map) location.reload();
-  else setStatus('키를 저장했어요.');
+function openExternal(url) { if (NATIVE) location.href = url; else window.open(url, '_blank', 'noopener'); }
+let checking = false;
+async function tryAutoPaste(force) {
+  if ($('#settings').hidden || checking) return;
+  const text = await readClipboard();
+  const m = text.match(KEY_RE);
+  if (!m) { if (force) setKeyMsg('복사된 키가 없어요. 카카오 디벨로퍼스에서 REST API 키의 복사 버튼을 눌러 주세요.', 'err'); return; }
+  const key = m[0].toLowerCase();
+  if (!force && key === (getKeys().rest || '') ) return;
+  $('#kRest').value = key;
+  await checkKey(key);
+}
+async function checkKey(key) {
+  key = (key || $('#kRest').value).trim().toLowerCase();
+  const m = key.match(KEY_RE);
+  if (!m) { setKeyMsg('REST API 키는 영문·숫자 32자예요. 다시 확인해 주세요.', 'err'); return false; }
+  checking = true;
+  setKeyMsg('연결 확인 중…');
+  const prev = getKeys();
+  setKeys({ ...prev, rest: m[0] });
+  try {
+    await backend.search('서울역', null);
+    setKeyMsg('연결됐어요! 바로 쓸 수 있어요.', 'ok');
+    setTimeout(() => { $('#settings').hidden = true; setStatus('카카오 연결 완료. 출발지·도착지·찾을 곳을 넣어 보세요.'); }, 900);
+    return true;
+  } catch (e) {
+    if (/401|올바르지/.test(e.message)) setKeys(prev);
+    setKeyMsg(/권한|403/.test(e.message)
+      ? '키는 맞는데 카카오맵 사용 설정이 꺼져 있어요. ② 버튼을 눌러 켜고 돌아오면 다시 확인해요.'
+      : e.message, 'err');
+    return false;
+  } finally { checking = false; }
+}
+// 다른 앱(브라우저)에 갔다가 돌아오면 클립보드를 확인
+function onReturn() {
+  if ($('#settings').hidden) return;
+  setTimeout(() => {
+    if (getKeys().rest && /권한|사용 설정/.test($('#keyMsg').textContent)) checkKey(getKeys().rest);
+    else tryAutoPaste();
+  }, 400);
 }
 function setStatus(msg, err) { const el = $('#status'); el.textContent = msg || ''; el.className = err ? 'err' : ''; }
 function setProgress(p) { $('#bar').style.width = (p * 100).toFixed(1) + '%'; $('.bar').hidden = !(p > 0 && p < 1); }
@@ -350,75 +422,57 @@ function load() {
   } catch {}
 }
 
-// ---------- 지도 ----------
-async function initMap() {
-  try {
-    const jsKey = await backend.jsKey();
-    await new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(jsKey)}&autoload=false`;
-      s.onload = res; s.onerror = () => rej(new Error('sdk'));
-      document.head.appendChild(s);
-    });
-    await new Promise((res, rej) => {
-      const t = setTimeout(() => rej(new Error('timeout')), 10000);
-      kakao.maps.load(() => { clearTimeout(t); res(); });
-    });
-    map = new kakao.maps.Map($('#map'), { center: new kakao.maps.LatLng(36.4, 127.8), level: 13 });
-    map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
-    addEventListener('resize', () => map && map.relayout());
-    if (state.route) { drawRoute(); drawPins(state.results.slice(0, MAX_SHOW)); }
-  } catch (e) {
-    map = null;
-    $('#map').innerHTML = (NATIVE && e.message === 'nokey')
-      ? `<div class="maperr"><div>설정(오른쪽 위 톱니바퀴)에서 카카오 키를 넣으면 지도가 보여요.</div></div>`
-      : `<div class="maperr"><div>지도를 불러오지 못했어요.<br>카카오 디벨로퍼스 &gt; 앱 &gt; 플랫폼 키 &gt; JavaScript 키 &gt; JavaScript SDK 도메인에<br><b>${esc(location.origin)}</b><br>를 등록했는지, JavaScript 키가 맞는지 확인해 주세요.<br>지도 없이 목록 검색은 계속 쓸 수 있어요.</div></div>`;
-  }
+// ---------- 지도 (Leaflet + OpenStreetMap: 키·도메인 등록 필요 없음) ----------
+function initMap() {
+  if (!window.L) { $('#map').innerHTML = '<div class="maperr"><div>지도를 불러오지 못했어요. 목록 검색은 계속 쓸 수 있어요.</div></div>'; return; }
+  map = L.map('map', { zoomControl: true, attributionControl: true }).setView([36.4, 127.8], 7);
+  const carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    subdomains: 'abcd', maxZoom: 19, attribution: '&copy; OpenStreetMap &copy; CARTO',
+  }).addTo(map);
+  // 타일 서버가 막히면 OpenStreetMap 기본 타일로 바꿈
+  let errs = 0, switched = false;
+  carto.on('tileerror', () => {
+    if (switched || ++errs < 6) return;
+    switched = true; map.removeLayer(carto);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  });
+  map.attributionControl.setPrefix(false);
+  addEventListener('resize', () => map.invalidateSize());
+  setTimeout(() => map.invalidateSize(), 300);
 }
+
+function divIcon(html, anchor) { return L.divIcon({ className: 'lf', html, iconSize: null, iconAnchor: anchor }); }
 
 function drawRoute() {
   if (!map || !state.route) return;
-  if (routeLine) routeLine.setMap(null);
-  endMarks.forEach((m) => m.setMap(null)); endMarks = [];
-  const ll = state.route.path.map((p) => new kakao.maps.LatLng(p[1], p[0]));
-  routeLine = new kakao.maps.Polyline({ path: ll, strokeWeight: 6, strokeColor: '#1f4fd8', strokeOpacity: 0.85, strokeStyle: 'solid' });
-  routeLine.setMap(map);
+  if (routeLine) map.removeLayer(routeLine);
+  endMarks.forEach((m) => map.removeLayer(m)); endMarks = [];
+  const ll = state.route.path.map((p) => [p[1], p[0]]);
+  routeLine = L.polyline(ll, { color: '#1f4fd8', weight: 6, opacity: 0.85 }).addTo(map);
   [[state.from, '출발', 's'], [state.to, '도착', 'e']].forEach(([pt, label, cls]) => {
-    const el = document.createElement('div');
-    el.className = 'end ' + cls; el.textContent = label;
-    const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(pt.y, pt.x), content: el, yAnchor: 1.3, zIndex: 3 });
-    ov.setMap(map); endMarks.push(ov);
+    endMarks.push(L.marker([pt.y, pt.x], { icon: divIcon(`<div class="end ${cls}">${label}</div>`, [20, 34]), zIndexOffset: 500, interactive: false }).addTo(map));
   });
-  const b = new kakao.maps.LatLngBounds();
-  const stride = Math.max(1, Math.floor(ll.length / 300));
-  for (let i = 0; i < ll.length; i += stride) b.extend(ll[i]);
-  b.extend(ll[ll.length - 1]);
-  map.setBounds(b, 40, 40, 40, 40);
+  map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
 }
 
 function drawPins(list) {
   if (!map) return;
-  pins.forEach((p) => p.ov.setMap(null)); pins = [];
+  pins.forEach((p) => map.removeLayer(p.m)); pins = [];
   list.forEach((p, i) => {
-    const el = document.createElement('div');
-    el.className = 'pin'; el.textContent = i + 1; el.title = p.name;
-    el.addEventListener('click', (e) => { e.stopPropagation(); focusItem(i, true); });
-    const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.y, p.x), content: el, yAnchor: 1, clickable: true, zIndex: 2 });
-    ov.setMap(map); pins.push({ ov, el });
+    const m = L.marker([p.y, p.x], { icon: divIcon(`<div class="pin" title="${esc(p.name)}">${i + 1}</div>`, [14, 30]) }).addTo(map);
+    m.on('click', () => focusItem(i, true));
+    pins.push({ m });
   });
 }
 
 function focusItem(i, fromMap) {
   document.querySelectorAll('.item.on').forEach((n) => n.classList.remove('on'));
-  pins.forEach((p) => { p.el.classList.remove('on'); p.ov.setZIndex(2); });
+  pins.forEach((p) => { const el = p.m.getElement(); if (el) el.firstChild && el.firstChild.classList.remove('on'); p.m.setZIndexOffset(0); });
   const li = document.querySelector(`.item[data-i="${i}"]`);
   if (li) { li.classList.add('on'); if (fromMap) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   const pin = pins[i], p = state.results[i];
-  if (pin) { pin.el.classList.add('on'); pin.ov.setZIndex(10); }
-  if (map && p && !fromMap) {
-    if (map.getLevel() > 6) map.setLevel(5);
-    map.panTo(new kakao.maps.LatLng(p.y, p.x));
-  }
+  if (pin) { const el = pin.m.getElement(); if (el && el.firstChild) el.firstChild.classList.add('on'); pin.m.setZIndexOffset(1000); }
+  if (map && p && !fromMap) map.setView([p.y, p.x], Math.max(map.getZoom(), 15));
 }
 
 // ---------- 출발/도착 자동완성 ----------
@@ -436,7 +490,7 @@ function setupAC(key) {
       const my = ++seq;
       try {
         let c = null;
-        if (map) { const m = map.getCenter(); c = [m.getLng(), m.getLat()]; }
+        if (map) { const m = map.getCenter(); c = [m.lng, m.lat]; }
         const places = await backend.search(v, c);
         if (my !== seq || document.activeElement !== input) return;
         items = places;
@@ -463,6 +517,14 @@ async function resolvePlace(key) {
   if (state[key]) return state[key];
   const label = key === 'from' ? '출발지' : '도착지';
   const v = $('#' + key).value.trim();
+  if (!v && key === 'from') {
+    // 출발지를 비워두면 내 위치에서 출발
+    setStatus('출발지가 비어 있어서 내 위치를 확인하는 중…');
+    const pos = await myPosition();
+    state.from = { name: '내 위치', x: pos.coords.longitude, y: pos.coords.latitude };
+    $('#from').value = '내 위치';
+    return state.from;
+  }
   if (!v) throw new Error(`${label}를 입력해 주세요.`);
   const places = await backend.search(v, null);
   if (!places.length) throw new Error(`'${v}' 위치를 찾지 못했어요. 다른 이름으로 검색해 보세요.`);
@@ -470,6 +532,13 @@ async function resolvePlace(key) {
   state[key] = { name: p.name, x: p.x, y: p.y };
   $('#' + key).value = p.name;
   return state[key];
+}
+
+function myPosition() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('출발지를 입력해 주세요.'));
+    navigator.geolocation.getCurrentPosition(res, () => rej(new Error('내 위치를 못 가져왔어요. 위치 권한을 허용하거나 출발지를 입력해 주세요.')), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  });
 }
 
 // ---------- 거리 계산 ----------
@@ -672,7 +741,7 @@ $('#chips').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
   $('#q').value = b.textContent;
-  if (!state.running && $('#from').value.trim() && $('#to').value.trim()) run();
+  if (!state.running && $('#to').value.trim()) run();
 });
 $('#swap').addEventListener('click', () => {
   [state.from, state.to] = [state.to, state.from];
@@ -695,15 +764,19 @@ $('#myloc').addEventListener('click', () => {
 
 $('#gear').addEventListener('click', openSettings);
 $('#setCancel').addEventListener('click', () => { $('#settings').hidden = true; });
-$('#setSave').addEventListener('click', saveSettings);
+$('#setSave').addEventListener('click', () => checkKey());
+$('#pasteBtn').addEventListener('click', () => tryAutoPaste(true));
+document.querySelectorAll('.stepbtn').forEach((b) => b.addEventListener('click', () => openExternal(KAKAO_CONSOLE)));
+$('#kRest').addEventListener('input', () => { const v = $('#kRest').value; const m = v.match(KEY_RE); if (m && v.trim().length <= 40) checkKey(m[0]); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) onReturn(); });
+addEventListener('focus', onReturn);
 
 setupAC('from');
 setupAC('to');
 load();
 if (NATIVE) {
   $('#gear').hidden = false;
-  const k = getKeys();
-  if (!k.rest || !k.js) openSettings();
+  if (!getKeys().rest) openSettings();
 }
 initMap();
 }

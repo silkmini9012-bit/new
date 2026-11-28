@@ -13,15 +13,14 @@ loadEnv(path.join(__dirname, '.env'));
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const REST_KEY = (process.env.KAKAO_REST_KEY || '').trim();
-const JS_KEY = (process.env.KAKAO_JS_KEY || '').trim();
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 if (typeof fetch !== 'function') {
   console.error('Node.js 18 이상이 필요합니다. (현재 ' + process.version + ')');
   process.exit(1);
 }
-if (!REST_KEY || !JS_KEY) {
-  console.error('\n[설정 필요] .env 파일에 KAKAO_REST_KEY 와 KAKAO_JS_KEY 를 넣어주세요. (README.md 참고)\n');
+if (!REST_KEY) {
+  console.error('\n[설정 필요] .env 파일에 KAKAO_REST_KEY 를 넣어주세요. (README.md 참고)\n');
   process.exit(1);
 }
 
@@ -105,9 +104,6 @@ function slimPlace(d) {
 
 // ---------- API ----------
 const handlers = {
-  // 지도용 JavaScript 키 (브라우저에 노출되어도 되는 키, 도메인 등록으로 보호됨)
-  '/api/config': async () => ({ jsKey: JS_KEY }),
-
   // 출발지/도착지 자동완성: 장소 키워드 검색
   '/api/search': async (q) => {
     const query = (q.get('q') || '').trim().slice(0, 100);
@@ -255,5 +251,5 @@ server.listen(PORT, HOST, () => {
       if (a.family === 'IPv4' && !a.internal) console.log(`  같은 와이파이:  http://${a.address}:${PORT}`);
     }
   }
-  console.log('\n위 주소들을 카카오 디벨로퍼스 > 앱 > 플랫폼 키 > JavaScript 키 > JavaScript SDK 도메인에 등록해야 지도가 보여요.\n');
+  console.log('');
 });
