@@ -1,5 +1,6 @@
 {
   "appId": "com.silkmini.gaseungil",
   "appName": "가는길에",
-  "webDir": "public"
+  "webDir": "public",
+  "appendUserAgent": "Gaseungil/1.0 (com.silkmini.gaseungil; personal route search app)"
 }
