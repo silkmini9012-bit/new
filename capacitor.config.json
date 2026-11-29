@@ -2,5 +2,12 @@
   "appId": "com.silkmini.gaseungil",
   "appName": "가는길에",
   "webDir": "public",
-  "appendUserAgent": "Gaseungil/1.0 (com.silkmini.gaseungil; personal route search app)"
+  "appendUserAgent": "Gaseungil/1.0 (com.silkmini.gaseungil; personal route search app)",
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "resetWhenUpdate": true
+    }
+  }
 }

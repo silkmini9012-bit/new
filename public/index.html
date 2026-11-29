@@ -136,6 +136,11 @@ html.big .form,html.big .lhead,html.big .list,html.big .newbar,html.big .sheetbo
 #confirm{z-index:110}
 #cfYes{background:var(--accent);border-color:var(--accent);color:#fff}
 #cfBody{white-space:pre-line;color:var(--ink);font-size:15px}
+.toast{position:fixed;left:50%;bottom:calc(24px + var(--sab));transform:translateX(-50%);z-index:1200;max-width:calc(100% - 32px);padding:12px 18px;border-radius:24px;background:rgba(20,22,28,.94);color:#fff;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.updbar{position:fixed;left:8px;right:8px;bottom:calc(8px + var(--sab));z-index:1100;display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-radius:12px;background:var(--accent);color:#fff;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.updbar span{flex:1}
+.updbar button{flex:none;min-height:40px;padding:0 12px;border:0;border-radius:8px;background:#fff;color:var(--accent);font-weight:700}
+#updClose{background:transparent;color:#fff;font-size:16px}
 .mapsec{display:grid;gap:6px;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--sub)}
 .mapsec b{color:var(--ink);font-size:14px}
 .mapsec small{font-weight:700;color:#1a7f37;margin-left:4px}
@@ -234,6 +239,8 @@ html.big .form,html.big .lhead,html.big .list,html.big .newbar,html.big .sheetbo
   </aside>
   <main class="mapwrap"><div id="map"></div><div id="mapNote" class="mapnote" hidden></div></main>
 <div class="sbar" aria-hidden="true"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="updBar" class="updbar" role="status" hidden><span id="updText"></span><button type="button" id="updBtn"></button><button type="button" id="updClose" aria-label="닫기">✕</button></div>
 </div>
 
 <div class="sheet" id="confirm" hidden>
@@ -300,6 +307,8 @@ const MAX_SAMPLES = 300;   // 경로 위 검색 지점 최대 개수
 const CONCURRENCY = 4;     // 동시에 보내는 요청 수
 const MAX_SHOW = 500;      // 지도/목록에 표시할 최대 개수
 
+const WEB_BUILD = Number('__WEB_BUILD__') || 0;   // 빌드할 때 GitHub Actions가 번호를 넣어요
+const UPDATE_URL = 'https://github.com/silkmini9012-bit/new/releases/download/gaseungil-latest/gaseungil-update.json';
 const state = { from: null, to: null, route: null, routeKey: '', results: [], running: false, runId: 0, recent: [], widthByQ: {}, hold: false, pending: null };
 let map = null, routeLine = null, endMarks = [], pins = [];
 
@@ -1101,6 +1110,66 @@ async function retryPoints(pts, ctx) {
   } finally { if (myRun === state.runId) { state.running = false; updateGo(); } }
 }
 
+// ---------- 알림 띠 ----------
+let toastT = 0;
+function toast(msg, ms = 2000) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+// ---------- 자동 업데이트: 화면(웹) 부분은 APK 없이 내려받아 교체 ----------
+async function nativeGetJson(url) {
+  const http = plugin('CapacitorHttp');
+  const r = await http.request({ url, method: 'GET', headers: { 'Cache-Control': 'no-cache' }, connectTimeout: 15000, readTimeout: 15000 });
+  if (r.status < 200 || r.status >= 300) throw new Error('status ' + r.status);
+  return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+}
+function updBar(text, btn, fn) {
+  $('#updText').textContent = text; $('#updBtn').textContent = btn;
+  $('#updBtn').onclick = fn; $('#updBar').hidden = false;
+}
+async function checkUpdate() {
+  if (!NATIVE) return;
+  const U = plugin('CapacitorUpdater'), A = plugin('App');
+  if (!U || !A) return;
+  try {
+    const m = await nativeGetJson(UPDATE_URL + '?t=' + Date.now());
+    if (!m || !(m.version > WEB_BUILD)) return;
+    const info = await A.getInfo();
+    const myNative = (String(info.version).match(/n([0-9a-f]{8})/) || [])[1];
+    if (!myNative || myNative !== m.nativeHash) {
+      // 앱 껍데기(권한·플러그인 등)가 바뀐 버전은 APK를 한 번 새로 설치해야 해요
+      updBar('새 버전은 한 번 다시 설치해야 해요.', '설치 파일 받기', () => openExternal(m.apk));
+      return;
+    }
+    if (checkUpdate.ready === m.version) return;   // 이미 받아둠
+    const b = await U.download({ url: m.bundle, version: String(m.version), checksum: m.checksum });
+    checkUpdate.ready = m.version;
+    await U.next({ id: b.id });   // 다음에 앱을 열 때 자동 적용
+    updBar('새 버전이 준비됐어요.', '지금 적용', async () => { $('#updBar').hidden = true; try { await U.set({ id: b.id }); } catch {} });
+  } catch {}
+}
+$('#updClose').addEventListener('click', () => { $('#updBar').hidden = true; });
+
+// ---------- 뒤로가기: 열린 것부터 하나씩 닫고, 마지막엔 두 번 눌러야 나가기 ----------
+let lastBack = 0;
+function onBack() {
+  const hideSug = () => { const v = [...document.querySelectorAll('.sug')].find((u) => !u.hidden); if (v) { v.hidden = true; return true; } return false; };
+  if (!$('#confirm').hidden) { $('#cfNo').click(); return; }
+  if (!$('#settings').hidden) { $('#settings').hidden = true; return; }
+  if (hideSug()) return;
+  const a = document.activeElement;
+  if (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) { a.blur(); return; }
+  const open = document.querySelector('.item.on');
+  if (open) { open.classList.remove('on'); pins.forEach((p) => p.on(false)); return; }
+  if (!$('#updBar').hidden) { $('#updBar').hidden = true; return; }
+  if (scrollY > 80) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const now = Date.now();
+  if (now - lastBack < 2000) { const A = plugin('App'); if (A) A.minimizeApp().catch(() => A.exitApp()); return; }
+  lastBack = now;
+  toast('한 번 더 누르면 앱이 닫혀요');
+}
+
 // ---------- 이벤트 ----------
 // 검색 중에 목록이나 지도를 만지면 목록을 고정
 ['pointerdown', 'wheel', 'touchstart'].forEach((ev) => {
@@ -1179,6 +1248,14 @@ load();
 renderRecent();
 restoreResults();
 if (NATIVE) {
+  const U = plugin('CapacitorUpdater');
+  if (U) U.notifyAppReady().catch(() => {});   // 이 버전이 잘 열렸다고 알림 (안 하면 이전 버전으로 되돌아감)
+  const A = plugin('App');
+  if (A) {
+    A.addListener('backButton', onBack);
+    A.addListener('resume', () => checkUpdate());
+  }
+  setTimeout(checkUpdate, 3000);
   $('#gear').hidden = false;
   if (!getKeys().rest) openSettings();
 }

@@ -13,9 +13,11 @@
   },
   "dependencies": {
     "@capacitor/android": "8.6.2",
+    "@capacitor/app": "8.1.2",
     "@capacitor/clipboard": "8.0.1",
     "@capacitor/core": "8.6.2",
     "@capacitor/share": "8.0.3",
+    "@capgo/capacitor-updater": "8.54.0",
     "leaflet": "1.9.4"
   },
   "devDependencies": {

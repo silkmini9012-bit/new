@@ -27,6 +27,16 @@ jobs:
       - name: Install
         run: npm ci
 
+      # 앱 껍데기(네이티브) 부분의 지문. 바뀌면 사용자가 APK를 새로 설치해야 함
+      - name: Native fingerprint
+        run: |
+          H=$( (cat package-lock.json capacitor.config.json; find android -type f ! -path '*/build/*' ! -path '*/.gradle/*' ! -path 'android/app/src/main/assets/*' | LC_ALL=C sort | xargs cat) | sha256sum | cut -c1-8)
+          echo "NATIVE_HASH=$H" >> "$GITHUB_ENV"
+          echo "native hash: $H"
+
+      - name: Stamp web build number
+        run: sed -i "s/__WEB_BUILD__/${{ github.run_number }}/" public/index.html
+
       - name: Copy web files into Android project
         run: npx cap sync android
 
@@ -38,6 +48,15 @@ jobs:
 
       - name: Rename APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk gaseungil.apk
+
+      - name: Make live-update bundle
+        run: |
+          (cd public && zip -qr ../web.zip .)
+          SUM=$(sha256sum web.zip | cut -d' ' -f1)
+          BASE=https://github.com/${{ github.repository }}/releases/download/gaseungil-latest
+          printf '{"version":%s,"nativeHash":"%s","checksum":"%s","bundle":"%s/web.zip?v=%s","apk":"%s/gaseungil.apk"}\n' \
+            "${{ github.run_number }}" "$NATIVE_HASH" "$SUM" "$BASE" "${{ github.run_number }}" "$BASE" > gaseungil-update.json
+          cat gaseungil-update.json
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -65,7 +84,10 @@ jobs:
           name: 가는길에 (항상 최신)
           make_latest: false
           overwrite_files: true
-          files: gaseungil.apk
+          files: |
+            gaseungil.apk
+            web.zip
+            gaseungil-update.json
           body: |
             항상 최신 버전의 가는길에 APK예요. 이 주소는 바뀌지 않아요.
             https://github.com/silkmini9012-bit/new/releases/download/gaseungil-latest/gaseungil.apk
