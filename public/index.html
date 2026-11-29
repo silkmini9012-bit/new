@@ -113,13 +113,13 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
 .keymsg{min-height:20px;margin:8px 0 6px;font-size:13px;color:var(--sub)}
 .keymsg.ok{color:#1a7f37;font-weight:700}.keymsg.err{color:var(--err)}
 .note{margin:0 0 14px;font-size:12px;color:var(--sub)}
+.sbar{position:fixed;top:0;left:0;right:0;height:var(--sat);background:var(--card);z-index:1000;pointer-events:none}
 .mapsec{display:grid;gap:6px;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--sub)}
 .mapsec b{color:var(--ink);font-size:14px}
 .mapsec small{font-weight:700;color:#1a7f37;margin-left:4px}
 .mapnote{position:absolute;left:8px;right:8px;bottom:28px;z-index:500;display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(20,22,28,.92);color:#fff;font-size:13px}
 .mapnote span{flex:1}
 .mapnote button{flex:none;height:36px;padding:0 12px;border:0;border-radius:8px;background:#fee500;color:#191919;font-weight:700}
-.kmapfab{position:absolute;right:10px;top:10px;z-index:500;height:38px;padding:0 12px;border:0;border-radius:19px;background:#fee500;color:#191919;font:700 13px/1 inherit;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer}
 .recv{display:grid;gap:4px;margin:0 0 12px;padding:12px;border-radius:12px;background:var(--field);font-size:13px;color:var(--sub)}
 .recv b{color:var(--ink);font-size:14px}
 .mine{margin:0 0 14px;border:1px solid var(--line);border-radius:12px;padding:4px 12px}
@@ -205,7 +205,8 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
     <div class="lhead"><b>결과</b><span id="count"></span><span id="summary"></span></div>
     <div class="list"><ul id="results"><li class="empty">출발지, 도착지, 찾을 곳을 넣고 검색해 보세요.</li></ul></div>
   </aside>
-  <main class="mapwrap"><div id="map"></div><div id="mapNote" class="mapnote" hidden></div><button type="button" id="kmapFab" class="kmapfab" hidden>선명한 카카오 지도로 보기</button></main>
+  <main class="mapwrap"><div id="map"></div><div id="mapNote" class="mapnote" hidden></div></main>
+<div class="sbar" aria-hidden="true"></div>
 </div>
 
 <div class="sheet" id="settings" hidden>
@@ -233,11 +234,15 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
       <button type="button" id="pasteBtn">붙여넣기</button>
     </div>
     <p id="keyMsg" class="keymsg" role="status" aria-live="polite"></p>
-    <div class="mapsec" id="mapSec">
-      <b>선명한 카카오 지도 <small id="mapState"></small></b>
-      <button type="button" class="stepbtn" id="kmapBtn">카카오 지도 켜기</button>
-      <span>누르면 <b>https://localhost</b>가 복사되고 카카오 화면이 열려요. <b>JavaScript 키</b>를 눌러 <b>JavaScript SDK 도메인</b>에 붙여넣고 저장 → <b>JavaScript 키 복사</b> → 이 앱으로 돌아오면 끝.</span>
-    </div>
+    <details class="mine" id="adv">
+      <summary>고급 <small>선명한 카카오 지도</small></summary>
+      <div class="mapsec" id="mapSec">
+        <b>선명한 카카오 지도 <small id="mapState"></small></b>
+        <span>기본 지도 대신 카카오 지도를 쓰고 싶은 분만 하세요.</span>
+        <button type="button" class="stepbtn" id="kmapBtn">카카오 지도 켜기</button>
+        <span>누르면 <b>https://localhost</b>가 복사되고 카카오 화면이 열려요. <b>JavaScript 키</b>를 눌러 <b>JavaScript SDK 도메인</b>에 붙여넣고 저장 → <b>JavaScript 키 복사</b> → 이 앱으로 돌아오면 끝.</span>
+      </div>
+    </details>
     <div id="shareBox" hidden>
       <button type="button" id="shareKey" class="share">내 키를 타인에게 이용하게 하기</button>
       <p class="note">앱 설치 링크와 키를 카톡 등으로 보내요. 받은 사람이 쓰는 만큼 내 무료 사용량에서 빠져요.</p>
@@ -446,6 +451,7 @@ function openSettings(focusMap) {
   $('#mine').open = !k.rest;
   setKeyMsg(k.rest ? '저장된 키가 있어요. 바꾸려면 새 키를 복사해 오세요.' : '키를 복사해서 돌아오면 자동으로 붙여넣고 확인해요.');
   $('#settings').hidden = false;
+  $('#adv').open = !!focusMap || engine === 'kakao';
   if (focusMap) setTimeout(() => $('#mapSec').scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
   else tryAutoPaste();
 }
@@ -559,7 +565,6 @@ async function initMap() {
       engine = 'kakao';
       if (getKeys().jsOk !== true) setKeys({ ...getKeys(), jsOk: true });
       addEventListener('resize', () => map.relayout());
-      $('#kmapFab').hidden = true;
       redraw();
       return;
     } catch {
@@ -579,7 +584,6 @@ function initLeaflet() {
   map.attributionControl.setPrefix(false);
   addEventListener('resize', () => map.invalidateSize());
   setTimeout(() => map.invalidateSize(), 300);
-  $('#kmapFab').hidden = !NATIVE;
 }
 function redraw() { if (state.route) { drawRoute(); drawPins(state.results.slice(0, MAX_SHOW)); } }
 function mapCenter() {
@@ -637,11 +641,21 @@ function drawPins(list) {
   });
 }
 
+// 지도에서 고른 장소를 목록의 보이는 영역 한가운데로
+function centerItem(li) {
+  if (matchMedia('(max-width:820px)').matches) {
+    const mw = $('.mapwrap');   // 폰: 스크롤하면 지도가 화면 위에 붙어 있음 → 붙었을 때 기준
+    const mapBottom = (parseFloat(getComputedStyle(mw).top) || 0) + mw.offsetHeight;
+    const r = li.getBoundingClientRect();
+    const mid = mapBottom + (innerHeight - mapBottom) / 2;
+    scrollBy({ top: r.top + r.height / 2 - mid, behavior: 'smooth' });
+  } else li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
 function focusItem(i, fromMap) {
   document.querySelectorAll('.item.on').forEach((n) => n.classList.remove('on'));
   pins.forEach((p) => p.on(false));
   const li = document.querySelector(`.item[data-i="${i}"]`);
-  if (li) { li.classList.add('on'); if (fromMap) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (li) { li.classList.add('on'); if (fromMap) centerItem(li); }
   const p = state.results[i];
   if (pins[i]) pins[i].on(true);
   if (!map || !p || fromMap) return;
@@ -948,7 +962,6 @@ $('#pasteBtn').addEventListener('click', () => tryAutoPaste(true));
 document.querySelectorAll('.stepbtn').forEach((b) => b.addEventListener('click', () => openExternal(consoleUrl(b.dataset.go))));
 $('#shareKey').addEventListener('click', shareKey);
 $('#kmapBtn').addEventListener('click', setupKakaoMap);
-$('#kmapFab').addEventListener('click', () => openSettings(true));
 $('#kRest').addEventListener('input', () => { const v = $('#kRest').value.trim(); if (/^[0-9a-f]{32}$/i.test(v)) checkKey(v); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) onReturn(); });
 addEventListener('focus', onReturn);
