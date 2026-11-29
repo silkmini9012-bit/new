@@ -142,6 +142,8 @@ html.big .form,html.big .lhead,html.big .list,html.big .newbar,html.big .sheetbo
 .updbar button{flex:none;min-height:40px;padding:0 12px;border:0;border-radius:8px;background:#fff;color:var(--accent);font-weight:700}
 #updClose{background:transparent;color:#fff;font-size:16px}
 .mapsec{display:grid;gap:6px;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--sub)}
+.mapsec #mapShared{display:grid;gap:6px}
+.mapsec #mapShared[hidden]{display:none}
 .mapsec b{color:var(--ink);font-size:14px}
 .mapsec small{font-weight:700;color:#1a7f37;margin-left:4px}
 .mapnote{position:absolute;left:8px;right:8px;bottom:28px;z-index:500;display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(20,22,28,.92);color:#fff;font-size:13px}
@@ -281,7 +283,11 @@ html.big .form,html.big .lhead,html.big .list,html.big .newbar,html.big .sheetbo
         <b>선명한 카카오 지도 <small id="mapState"></small></b>
         <span>기본 지도 대신 카카오 지도를 쓰고 싶은 분만 하세요.</span>
         <button type="button" class="stepbtn" id="kmapBtn">카카오 지도 켜기</button>
-        <span>누르면 <b>https://localhost</b>가 복사되고 카카오 화면이 열려요. <b>JavaScript 키</b>를 눌러 <b>JavaScript SDK 도메인</b>에 붙여넣고 저장 → <b>JavaScript 키 복사</b> → 이 앱으로 돌아오면 끝.</span>
+        <div id="mapShared" hidden>
+          <span>다른 사람에게 <b>받은 키로 쓰고 있다면 직접 할 일은 없어요.</b> 키를 보낸 분이 카카오 지도를 켜고 다시 보내주면, 그 메시지를 복사하고 이 앱을 열기만 하면 카카오 지도로 바뀌어요.</span>
+          <button type="button" class="stepbtn" id="askMapKey">보낸 분에게 지도 키 부탁하기</button>
+        </div>
+        <span id="kmapHow">누르면 <b>https://localhost</b>가 복사되고 카카오 화면이 열려요. <b>JavaScript 키</b>를 눌러 <b>JavaScript SDK 도메인</b>에 붙여넣고 저장 → <b>JavaScript 키 복사</b> → 이 앱으로 돌아오면 끝.</span>
       </div>
     </details>
     <div id="shareBox" hidden>
@@ -458,6 +464,14 @@ async function shareKey() {
     else { await navigator.clipboard.writeText(text); setKeyMsg('메시지를 복사했어요. 카톡에 붙여넣어 보내세요.', 'ok'); }
   } catch {}
 }
+async function askMapKey() {
+  const text = '가는길에 앱에서 선명한 카카오 지도도 쓰고 싶어요. 설정(톱니바퀴) > 고급 > 카카오 지도 켜기를 한 번 해주고, \'내 키를 타인에게 이용하게 하기\'로 다시 보내줄 수 있어요?';
+  try {
+    const sp = plugin('Share');
+    if (sp) await sp.share({ title: '가는길에', text, dialogTitle: '보낼 곳 선택' });
+    else if (navigator.share) await navigator.share({ text });
+  } catch {}
+}
 async function readClipboard() {
   try {
     const c = plugin('Clipboard');
@@ -481,6 +495,7 @@ function parseKeys(text) {
   const rest = text.match(/키\s*[:：]\s*([0-9a-f]{32})/i);
   if (rest) out.rest = rest[1].toLowerCase();
   if (!out.js && !out.rest) out.plain = [...new Set((text.match(HEX32) || []).map((x) => x.toLowerCase()))];
+  out.shared = !out.plain && (/\[가는길에\]/.test(text) || !!out.rest);   // 다른 사람이 보낸 키 메시지
   return out;
 }
 const AWAIT_JS = 'gaseungil-await-js';
@@ -490,6 +505,11 @@ function showMapState() {
   const k = getKeys();
   $('#mapState').textContent = engine === 'kakao' ? '사용 중' : k.js ? (k.jsOk === false ? '확인 필요' : '') : '꺼짐';
   $('#kmapBtn').textContent = engine === 'kakao' ? '카카오 지도 다시 설정' : '카카오 지도 켜기';
+  const shared = !!k.shared;
+  $('#kmapBtn').hidden = shared;
+  $('#kmapHow').hidden = shared;
+  // 받은 키인지 모르는 예전 사용자(shared 없음)에게는 두 안내를 다 보여줌
+  $('#mapShared').hidden = k.shared === false || engine === 'kakao';
 }
 function openSettings(focusMap) {
   if (!NATIVE) return;
@@ -512,9 +532,10 @@ async function setupKakaoMap() {
   setTimeout(() => openExternal(consoleUrl('config/platform-key')), 600);
 }
 let checking = false;
-async function tryAutoPaste(force) {
-  if ($('#settings').hidden || checking) return;
+async function tryAutoPaste(force, quiet) {
+  if ((!quiet && $('#settings').hidden) || checking) return;
   const text = await readClipboard();
+  if (quiet && !/\[가는길에\]/.test(text)) return;   // 설정 창 밖에서는 '가는길에' 키 메시지일 때만
   const idm = text.match(/console\/app\/(\d+)/);
   if (idm && idm[1] !== getKeys().appId) { setKeys({ ...getKeys(), appId: idm[1] }); showAppId(); setKeyMsg('내 앱을 기억했어요. 이제 버튼이 그 화면으로 바로 열려요.', 'ok'); }
   const cur = getKeys(), k = parseKeys(text);
@@ -526,9 +547,16 @@ async function tryAutoPaste(force) {
   }
   if (!rest && !js) { if (force) setKeyMsg('복사된 키가 없어요. 카카오 디벨로퍼스에서 키 옆 복사 버튼을 눌러 주세요.', 'err'); return; }
   const jsChanged = !!js && js !== cur.js;
+  const restChanged = !!rest && (rest !== cur.rest || force);
+  if (!jsChanged && !restChanged) return;
+  setKeys({ ...getKeys(), shared: k.shared ? true : (k.plain ? false : !!cur.shared) });
   if (jsChanged) { setKeys({ ...getKeys(), js, jsOk: undefined }); try { localStorage.removeItem(AWAIT_JS); } catch {} }
-  if (rest && (rest !== cur.rest || force)) { $('#kRest').value = rest; await checkKey(rest, jsChanged); }
-  if (jsChanged) { setKeyMsg('카카오 지도 키를 넣었어요. 지도를 다시 불러올게요…', 'ok'); setTimeout(() => location.reload(), 1200); }
+  if (restChanged) { $('#kRest').value = rest; await checkKey(rest, jsChanged || quiet); }
+  if (jsChanged) {
+    setKeyMsg('카카오 지도 키를 넣었어요. 지도를 다시 불러올게요…', 'ok');
+    toast('받은 카카오 지도 키를 넣었어요. 지도를 다시 불러올게요');
+    setTimeout(() => location.reload(), 1500);
+  } else if (quiet) toast('받은 키를 넣었어요');
 }
 async function checkKey(key, stayOpen) {
   key = (key || $('#kRest').value).trim().toLowerCase();
@@ -679,6 +707,11 @@ async function initMap() {
       map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
       engine = 'kakao';
       if (getKeys().jsOk !== true) setKeys({ ...getKeys(), jsOk: true });
+      const k0 = getKeys();
+      if (!k0.shared && k0.mapHint !== k0.js) {
+        setKeys({ ...k0, mapHint: k0.js });
+        setTimeout(() => updBar('카카오 지도를 켰어요. 키를 보낸 사람이 있다면 한 번 더 보내주세요. 그쪽도 카카오 지도로 바뀌어요.', '다시 보내기', () => { $('#updBar').hidden = true; shareKey(); }), 1500);
+      }
       addEventListener('resize', () => map.relayout());
       redraw();
       return;
@@ -1151,6 +1184,12 @@ async function checkUpdate() {
 }
 $('#updClose').addEventListener('click', () => { $('#updBar').hidden = true; });
 
+// 받은 키 메시지를 복사해 두고 앱을 열면 설정 창 없이도 자동으로 넣기 (키가 아직 필요한 사람만 클립보드 확인)
+function quietKeyCheck() {
+  const k = getKeys();
+  if (!k.rest || (k.shared && !k.js)) tryAutoPaste(false, true);
+}
+
 // ---------- 뒤로가기: 열린 것부터 하나씩 닫고, 마지막엔 두 번 눌러야 나가기 ----------
 let lastBack = 0;
 function onBack() {
@@ -1235,9 +1274,10 @@ $('#gear').addEventListener('click', () => openSettings());
 $('#setCancel').addEventListener('click', () => { $('#settings').hidden = true; });
 $('#setSave').addEventListener('click', () => checkKey());
 $('#pasteBtn').addEventListener('click', () => tryAutoPaste(true));
-document.querySelectorAll('.stepbtn').forEach((b) => b.addEventListener('click', () => openExternal(consoleUrl(b.dataset.go))));
+document.querySelectorAll('.stepbtn[data-go]').forEach((b) => b.addEventListener('click', () => openExternal(consoleUrl(b.dataset.go))));
 $('#shareKey').addEventListener('click', shareKey);
 $('#kmapBtn').addEventListener('click', setupKakaoMap);
+$('#askMapKey').addEventListener('click', askMapKey);
 $('#kRest').addEventListener('input', () => { const v = $('#kRest').value.trim(); if (/^[0-9a-f]{32}$/i.test(v)) checkKey(v); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) onReturn(); });
 addEventListener('focus', onReturn);
@@ -1253,9 +1293,10 @@ if (NATIVE) {
   const A = plugin('App');
   if (A) {
     A.addListener('backButton', onBack);
-    A.addListener('resume', () => checkUpdate());
+    A.addListener('resume', () => { checkUpdate(); quietKeyCheck(); });
   }
   setTimeout(checkUpdate, 3000);
+  setTimeout(quietKeyCheck, 800);
   $('#gear').hidden = false;
   if (!getKeys().rest) openSettings();
 }
