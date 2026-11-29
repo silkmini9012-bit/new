@@ -47,7 +47,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .qbox{margin-top:12px}
 .qbox input{width:100%;height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:16px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.chip{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:16px;background:var(--card);font-size:13px;cursor:pointer}
+.chip{height:40px;padding:0 14px;border:1px solid var(--line);border-radius:20px;background:var(--card);font-size:14px;cursor:pointer}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
 .opts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;font-size:14px}
 .opts select{height:40px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);font-size:16px}
@@ -69,13 +69,20 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .item.on{background:light-dark(#fff8d6,#2a2610)}
 .no{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;font-weight:700}
 .nm{font-weight:700;font-size:15px}
-.meta{font-size:13px;color:var(--accent);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.addr{font-size:13px;color:var(--sub)}
-.links{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.links a{display:inline-flex;align-items:center;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--ink);text-decoration:none;background:var(--card)}
+.meta{font-size:14px;color:var(--accent);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta small{font-size:13px;font-weight:500;color:var(--sub)}
+.addr{font-size:14px;color:var(--sub)}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.more{display:none;flex-wrap:wrap;gap:8px;margin-top:8px}
+.item.on .more{display:flex}
+.hint{font-size:12px;color:var(--sub);margin-top:4px}
+.item.on .hint{display:none}
+.links a,.more a{display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:10px;font-size:15px;color:var(--ink);text-decoration:none;background:var(--card)}
 .links a:hover{border-color:var(--accent)}
-.links a.go{background:var(--hi);border-color:var(--hi);color:#1a1a1a;font-weight:700}
-.links a.nv{border-color:#03c75a;color:#03a64b;font-weight:700}
+.links a.go{background:var(--hi);border-color:var(--hi);color:#1a1a1a;font-weight:700;padding:0 22px}
+.links a.go::before{content:'↪';margin-right:6px}
+.more a.nv{border-color:#03c75a;color:#03a64b;font-weight:700}
+.more a.nv::before{content:'N';margin-right:6px;font-weight:900}
 .empty{padding:28px 16px;color:var(--sub);text-align:center;font-size:14px}
 .mapwrap{position:relative;min-height:0}
 #map{position:absolute;inset:0;overflow:hidden;background:light-dark(#dde2e8,#1b1f26)}
@@ -86,7 +93,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);ou
 .end{white-space:nowrap;padding:4px 9px;border-radius:6px;font:700 12px/1.2 system-ui,sans-serif;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .end.s{background:#1a7f37}.end.e{background:#c62828}
 .top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-#gear{margin:-6px -8px 0 0}
+
 .sheet{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.45)}
 .sheet[hidden]{display:none}
 .sheetbox{width:min(440px,100%);max-height:90vh;overflow-y:auto;padding:20px;border-radius:16px;background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.3)}
@@ -114,6 +121,21 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
 .keymsg.ok{color:#1a7f37;font-weight:700}.keymsg.err{color:var(--err)}
 .note{margin:0 0 14px;font-size:12px;color:var(--sub)}
 .sbar{position:fixed;top:0;left:0;right:0;height:var(--sat);background:var(--card);z-index:1000;pointer-events:none}
+.topbtns{display:flex;gap:2px;margin:-6px -8px 0 0}
+.icon.txt{display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;color:var(--ink)}
+.icon.txt span{font-size:12px;margin-left:1px}
+#bigBtn[aria-pressed=true]{background:var(--hi);color:#1a1a1a}
+html.big .form,html.big .lhead,html.big .list,html.big .newbar,html.big .sheetbox{zoom:1.2}
+.recent{display:flex;flex-wrap:wrap;gap:6px}
+.rchip{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:14px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rchip::before{content:'↻';margin-right:6px;color:var(--sub)}
+.rchip.fav::before{content:'★';color:#e0a800}
+.statusact{display:block;width:100%;min-height:44px;margin-top:6px;border:1px solid var(--accent);border-radius:10px;background:transparent;color:var(--accent);font-weight:700;cursor:pointer}
+.newbar{position:sticky;top:calc(var(--sat) + 44vh);z-index:4;display:block;width:100%;min-height:48px;border:0;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+@media (min-width:821px){.newbar{top:0}}
+#confirm{z-index:110}
+#cfYes{background:var(--accent);border-color:var(--accent);color:#fff}
+#cfBody{white-space:pre-line;color:var(--ink);font-size:15px}
 .mapsec{display:grid;gap:6px;margin:0 0 14px;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:13px;color:var(--sub)}
 .mapsec b{color:var(--ink);font-size:14px}
 .mapsec small{font-weight:700;color:#1a7f37;margin-left:4px}
@@ -140,6 +162,7 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
   .form{order:1;background:var(--card)}
   .mapwrap{order:2;height:44vh;position:sticky;top:var(--sat);z-index:5;border-bottom:1px solid var(--line)}
   .lhead{order:3;position:static}
+  .newbar{order:3}
   .list{order:4;overflow:visible;background:var(--card)}
 }
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
@@ -151,9 +174,10 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
     <form class="form" id="form" autocomplete="off">
       <div class="top">
         <h1>가는길에<small>경로 전체를 따라 원하는 곳을 찾아요</small></h1>
+        <div class="topbtns"><button type="button" class="icon txt" id="bigBtn" aria-pressed="false" title="큰 글자" aria-label="큰 글자로 보기">가<span>+</span></button>
         <button type="button" class="icon" id="gear" title="카카오 키 설정" aria-label="카카오 키 설정" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        </button>
+        </button></div>
       </div>
       <div class="ends">
         <div class="field">
@@ -169,6 +193,7 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
           <input id="to" placeholder="예: 부산역" enterkeyhint="next">
           <ul class="sug" id="toSug" hidden></ul>
         </div>
+        <div class="recent" id="recent" hidden></div>
         <button type="button" class="icon" id="swap" title="출발/도착 바꾸기" aria-label="출발과 도착 바꾸기">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>
         </button>
@@ -195,20 +220,29 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
           <option value="DISTANCE">최단 거리</option>
         </select>
       </div>
-      <label class="chk"><input type="checkbox" id="dense"> 결과가 많은 도심 구간도 빠짐없이 찾기 (호출 더 많음)</label>
+      <label class="chk"><input type="checkbox" id="dense"> 가게가 많은 도심도 빠짐없이 찾기 (조금 느려요)</label>
 
       <button type="submit" id="go">경로 따라 찾기</button>
       <div id="status" role="status" aria-live="polite"></div>
+      <button type="button" id="statusAct" class="statusact" hidden></button>
       <div class="bar" hidden><i id="bar"></i></div>
     </form>
 
     <div class="lhead"><b>결과</b><span id="count"></span><span id="summary"></span></div>
+    <button type="button" id="newBar" class="newbar" hidden></button>
     <div class="list"><ul id="results"><li class="empty">출발지, 도착지, 찾을 곳을 넣고 검색해 보세요.</li></ul></div>
   </aside>
   <main class="mapwrap"><div id="map"></div><div id="mapNote" class="mapnote" hidden></div></main>
 <div class="sbar" aria-hidden="true"></div>
 </div>
 
+<div class="sheet" id="confirm" hidden>
+  <div class="sheetbox" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" aria-describedby="cfBody">
+    <h2 id="cfTitle"></h2>
+    <p id="cfBody"></p>
+    <div class="btns"><button type="button" id="cfNo">취소</button><button type="button" id="cfYes"></button></div>
+  </div>
+</div>
 <div class="sheet" id="settings" hidden>
   <div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="setTitle">
     <h2 id="setTitle">카카오 연결하기</h2>
@@ -245,7 +279,7 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
     </details>
     <div id="shareBox" hidden>
       <button type="button" id="shareKey" class="share">내 키를 타인에게 이용하게 하기</button>
-      <p class="note">앱 설치 링크와 키를 카톡 등으로 보내요. 받은 사람이 쓰는 만큼 내 무료 사용량에서 빠져요.</p>
+      <p class="note">앱 설치 링크와 키를 카톡 등으로 보내요. 받은 사람이 쓰는 만큼 내 무료 사용량에서 빠져요. 키가 원치 않는 곳에 퍼졌다면 카카오 플랫폼 키 화면에서 키를 새로 만들고, 새 키를 복사해 오면 돼요.</p>
     </div>
     <p class="note">지도는 키 없이 보여요. 키는 이 폰에만 저장돼요.</p>
     <div class="btns"><button type="button" id="setCancel">닫기</button><button type="button" id="setSave">확인하고 저장</button></div>
@@ -259,11 +293,14 @@ h2 small{font-size:13px;font-weight:500;color:var(--sub);margin-left:6px}
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PRESETS = ['슈퍼차저', '맥도날드', '주유소', '편의점', '화장실', '휴게소', '카페', '스타벅스', '전기차충전소'];
+// 검색어별 기본 '경로에서 거리'(m). 사용자가 바꾸면 그 검색어에 한해 기억
+const PRESET_WIDTH = { '슈퍼차저': 2000, '휴게소': 2000, '전기차충전소': 1000, '주유소': 1000, '맥도날드': 1000, '스타벅스': 1000, '카페': 500, '편의점': 300, '화장실': 300 };
+const WIDTHS = [300, 500, 1000, 2000, 5000];
 const MAX_SAMPLES = 300;   // 경로 위 검색 지점 최대 개수
 const CONCURRENCY = 4;     // 동시에 보내는 요청 수
 const MAX_SHOW = 500;      // 지도/목록에 표시할 최대 개수
 
-const state = { from: null, to: null, route: null, routeKey: '', results: [], running: false, runId: 0 };
+const state = { from: null, to: null, route: null, routeKey: '', results: [], running: false, runId: 0, recent: [], widthByQ: {}, hold: false, pending: null };
 let map = null, routeLine = null, endMarks = [], pins = [];
 
 // ---------- 공통 ----------
@@ -390,6 +427,9 @@ function plugin(name) {
 async function shareKey() {
   const k = getKeys();
   if (!k.rest) return;
+  const ok = await confirmBox('내 키를 다른 사람에게 보낼까요?',
+    '받은 사람이 앱을 쓰는 만큼 내 카카오 무료 사용량에서 빠져요.\n나중에 막고 싶으면 카카오 플랫폼 키 화면에서 키를 새로 만들면 돼요. 그러면 내 폰에도 새 키를 넣어야 해요.', '알겠어요, 보내기');
+  if (!ok) return;
   const lines = [
     '[가는길에] 경로를 따라 슈퍼차저·맥도날드·주유소 같은 곳을 찾아주는 앱이에요.',
     '',
@@ -511,7 +551,22 @@ function onReturn() {
     else tryAutoPaste();
   }, 400);
 }
-function setStatus(msg, err) { const el = $('#status'); el.textContent = msg || ''; el.className = err ? 'err' : ''; }
+function setStatus(msg, err, action) {
+  const el = $('#status'); el.textContent = msg || ''; el.className = err ? 'err' : '';
+  const b = $('#statusAct');
+  if (action) { b.textContent = action.label; b.onclick = () => { b.hidden = true; action.fn(); }; b.hidden = false; }
+  else b.hidden = true;
+}
+// 확인 창 (되돌리기 어려운 일 앞에서 한 번 더 묻기)
+function confirmBox(title, body, yes) {
+  return new Promise((res) => {
+    $('#cfTitle').textContent = title; $('#cfBody').textContent = body; $('#cfYes').textContent = yes;
+    $('#confirm').hidden = false;
+    const done = (v) => { $('#confirm').hidden = true; $('#cfYes').onclick = $('#cfNo').onclick = null; res(v); };
+    $('#cfYes').onclick = () => done(true); $('#cfNo').onclick = () => done(false);
+    setTimeout(() => $('#cfYes').focus(), 50);
+  });
+}
 function setProgress(p) { $('#bar').style.width = (p * 100).toFixed(1) + '%'; $('.bar').hidden = !(p > 0 && p < 1); }
 const fmtKm = (m) => m >= 10000 ? `${Math.round(m / 1000)}km` : m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${Math.round(m)}m`;
 const fmtDur = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}시간 ${m}분` : `${m}분`; };
@@ -521,6 +576,7 @@ function save() {
   try {
     localStorage.setItem('gaseungil', JSON.stringify({
       from: state.from, to: state.to, q: $('#q').value, width: $('#width').value, prio: $('#prio').value, dense: $('#dense').checked,
+      recent: state.recent, widthByQ: state.widthByQ, big: document.documentElement.classList.contains('big'),
     }));
   } catch {}
 }
@@ -534,6 +590,56 @@ function load() {
     if (s.width) $('#width').value = s.width;
     if (s.prio) $('#prio').value = s.prio;
     $('#dense').checked = !!s.dense;
+    state.recent = Array.isArray(s.recent) ? s.recent.slice(0, 5) : [];
+    state.widthByQ = s.widthByQ || {};
+    if (s.big) setBig(true);
+  } catch {}
+}
+// ---------- 큰 글자 ----------
+function setBig(on) {
+  document.documentElement.classList.toggle('big', on);
+  $('#bigBtn').setAttribute('aria-pressed', String(on));
+  if (map) setTimeout(() => (engine === 'kakao' ? map.relayout() : map.invalidateSize()), 100);
+}
+// ---------- 최근 목적지 ----------
+function addRecent(p) {
+  if (!p || p.name === '내 위치') return;
+  state.recent = [p, ...state.recent.filter((r) => !(r.name === p.name && Math.abs(r.x - p.x) < 1e-5 && Math.abs(r.y - p.y) < 1e-5))].slice(0, 5);
+  renderRecent(); save();
+}
+function renderRecent() {
+  const box = $('#recent');
+  box.hidden = !state.recent.length;
+  box.innerHTML = state.recent.map((r, i) => `<button type="button" class="rchip" data-i="${i}" aria-label="최근 목적지 ${esc(r.name)}로 찾기">${esc(r.name)}</button>`).join('');
+}
+// ---------- 검색어별 거리 ----------
+function widthFor(q) {
+  const v = state.widthByQ[q] || PRESET_WIDTH[q];
+  return WIDTHS.includes(+v) ? +v : null;
+}
+// ---------- 마지막 결과 저장/복원 ----------
+function saveResults(meta) {
+  try {
+    const r = state.route;
+    localStorage.setItem('gaseungil-last', JSON.stringify({
+      at: Date.now(), ...meta, from: state.from, to: state.to, routeKey: state.routeKey,
+      route: { distance: r.distance, duration: r.duration, toll: r.toll, path: r.path }, results: state.results.slice(0, MAX_SHOW),
+    }));
+  } catch {}
+}
+function restoreResults() {
+  try {
+    const d = JSON.parse(localStorage.getItem('gaseungil-last') || 'null');
+    if (!d || !d.route || !d.results) return;
+    state.from = d.from; state.to = d.to;
+    $('#from').value = d.from ? d.from.name : ''; $('#to').value = d.to ? d.to.name : '';
+    state.route = { ...d.route, cum: cumulative(d.route.path) };
+    state.routeKey = d.routeKey || '';
+    render(d.results, true);
+    $('#summary').textContent = `${fmtKm(d.route.distance)} · ${fmtDur(d.route.duration)}`;
+    const mins = Math.round((Date.now() - d.at) / 60000);
+    const ago = mins < 1 ? '방금' : mins < 60 ? `${mins}분 전` : mins < 1440 ? `${Math.round(mins / 60)}시간 전` : `${Math.round(mins / 1440)}일 전`;
+    setStatus(`${ago === '방금' ? '방금' : ago + '에'} 찾은 '${d.query}' 결과예요.`, false, { label: '지금 다시 찾기', fn: () => { $('#q').value = d.query; run(); } });
   } catch {}
 }
 
@@ -629,12 +735,13 @@ function drawPins(list) {
   list.forEach((p, i) => {
     if (engine === 'kakao') {
       const node = el('pin', String(i + 1), p.name);
+      node.setAttribute('role', 'button'); node.setAttribute('aria-label', `${i + 1}번, ${p.name}`);
       node.addEventListener('click', (e) => { e.stopPropagation(); focusItem(i, true); });
       const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.y, p.x), content: node, yAnchor: 1, clickable: true, zIndex: 2 });
       ov.setMap(map);
       pins.push({ remove: () => ov.setMap(null), on: (v) => { node.classList.toggle('on', v); ov.setZIndex(v ? 10 : 2); } });
     } else {
-      const m = L.marker([p.y, p.x], { icon: divIcon(`<div class="pin" title="${esc(p.name)}">${i + 1}</div>`, [14, 30]) }).addTo(map);
+      const m = L.marker([p.y, p.x], { icon: divIcon(`<div class="pin" role="button" aria-label="${i + 1}번, ${esc(p.name)}" title="${esc(p.name)}">${i + 1}</div>`, [14, 30]) }).addTo(map);
       m.on('click', () => focusItem(i, true));
       pins.push({ remove: () => map.removeLayer(m), on: (v) => { const e = m.getElement(); if (e && e.firstChild) e.firstChild.classList.toggle('on', v); m.setZIndexOffset(v ? 1000 : 0); } });
     }
@@ -805,22 +912,40 @@ const naverVia = (p) => {
   return `nmap://route/car?${start}dlat=${t.y}&dlng=${t.x}&dname=${enc(t.name)}&v1lat=${p.y}&v1lng=${p.x}&v1name=${enc(p.name)}&appname=${enc(NAVER_APP)}`;
 };
 
+// 사용자가 목록을 만지는 중이면 검색 중 갱신을 멈추고 '새 결과 보기' 띠로 알림
+function offerOrRender(list, final) {
+  list.sort((a, b) => a.along - b.along);
+  if (state.hold && state.results.length) {
+    state.pending = list;
+    const n = list.length - state.results.length;
+    const b = $('#newBar');
+    b.textContent = final ? `검색 끝 · 전체 ${list.length}곳 보기` : (n > 0 ? `새 결과 ${n}곳 더 보기` : '최신 결과로 보기');
+    b.hidden = false;
+    return;
+  }
+  render(list, final);
+}
 function render(list, final) {
   list.sort((a, b) => a.along - b.along);
-  state.results = list;
+  state.results = list; state.pending = null;
+  $('#newBar').hidden = true;
   const shown = list.slice(0, MAX_SHOW);
   $('#count').textContent = list.length ? `${list.length}곳${list.length > MAX_SHOW ? ` (앞 ${MAX_SHOW}곳 표시)` : ''}` : '';
   $('#results').innerHTML = shown.length ? shown.map((p, i) => `
-    <li class="item" data-i="${i}">
+    <li class="item" data-i="${i}" aria-label="${i + 1}번, ${esc(p.name)}, 출발 후 ${fmtKm(p.along)}, 경로에서 ${fmtKm(p.dist)}">
       <span class="no">${i + 1}</span>
       <div>
         <div class="nm">${esc(p.name)}</div>
-        <div class="meta">출발 후 ${fmtKm(p.along)} · 경로에서 ${fmtKm(p.dist)}</div>
-        <div class="addr">${esc(p.category)}${p.category && p.address ? ' · ' : ''}${esc(p.address)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
+        <div class="meta">출발 후 ${fmtKm(p.along)} <small>· 경로에서 ${fmtKm(p.dist)}</small></div>
+        <div class="addr">${esc(p.category)}${p.category && p.address ? ' · ' : ''}${esc(p.address)}</div>
         <div class="links">
-          <a class="go" href="${esc(naverVia(p))}" data-naver="${i}">들렀다 가기</a>
-          <a href="${esc(naverRoute(p))}" data-naver="${i}">여기로 길안내</a>
-          <a class="nv" href="${esc(naverPlace(p))}" data-naver="${i}">네이버지도로 열기</a>
+          <a class="go" href="${esc(naverVia(p))}" data-naver="${i}" aria-label="${esc(p.name)} 들렀다 가기, 네이버지도 길안내">들렀다 가기</a>
+        </div>
+        <div class="hint">눌러서 다른 길안내 보기</div>
+        <div class="more">
+          <a href="${esc(naverRoute(p))}" data-naver="${i}" aria-label="${esc(p.name)}까지만 길안내">여기로만 길안내</a>
+          <a class="nv" href="${esc(naverPlace(p))}" data-naver="${i}" aria-label="${esc(p.name)} 네이버지도로 열기">네이버지도로 열기</a>
+          ${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^0-9+]/g, ''))}" data-ext="1" aria-label="${esc(p.name)}에 전화 ${esc(p.phone)}">전화 ${esc(p.phone)}</a>` : ''}
         </div>
       </div>
     </li>`).join('') : `<li class="empty">${final ? '경로 주변에서 찾지 못했어요. 거리를 넓히거나 다른 검색어를 써 보세요.' : '찾는 중…'}</li>`;
@@ -836,7 +961,7 @@ $('#results').addEventListener('click', (e) => {
     return;
   }
   if (a) {
-    // 앱에서는 링크를 카카오맵 앱/브라우저로 넘김
+    // 앱에서는 링크(전화 등)를 다른 앱으로 넘김
     if (NATIVE) { e.preventDefault(); location.href = a.href; }
     return;
   }
@@ -851,11 +976,13 @@ function updateGo() {
   b.classList.toggle('stop', state.running);
 }
 
-async function run() {
+async function run(opts = {}) {
   if (state.running) { state.runId++; state.running = false; updateGo(); setProgress(0); setStatus('중지했어요.'); return; }
   const query = $('#q').value.trim();
   if (!query) { setStatus('찾을 곳(검색어)을 입력해 주세요.', true); $('#q').focus(); return; }
+  if (!opts.widened) { const w = widthFor(query); if (w) $('#width').value = String(w); }
   const width = +$('#width').value, prio = $('#prio').value, pages = $('#dense').checked ? 3 : 1;
+  state.hold = false;
   const myRun = ++state.runId;
   state.running = true; updateGo();
   try {
@@ -871,6 +998,7 @@ async function run() {
       state.routeKey = key;
       drawRoute();
     }
+    addRecent(to);
     const route = state.route, total = route.cum[route.cum.length - 1];
     $('#summary').textContent = `${fmtKm(route.distance)} · ${fmtDur(route.duration)}${route.toll ? ` · 통행료 ${route.toll.toLocaleString()}원` : ''}`;
 
@@ -885,11 +1013,11 @@ async function run() {
     setProgress(0.001);
 
     const seen = new Map();
-    let idx = 0, done = 0, truncated = 0, failed = 0, fatal = null, lastDraw = 0;
+    let queue = samples.slice(), done = 0, truncated = 0, fatal = null, lastDraw = 0, failedPts = [], errs = 0;
     const current = () => [...seen.values()].filter(Boolean);
     async function worker() {
-      while (idx < samples.length && myRun === state.runId && !fatal) {
-        const s = samples[idx++];
+      while (queue.length && myRun === state.runId && !fatal) {
+        const s = queue.shift();
         try {
           const r = await backend.nearby(query, s[0], s[1], radius, pages);
           if (myRun !== state.runId) return;
@@ -900,26 +1028,48 @@ async function run() {
             seen.set(p.id, n.dist <= width ? { ...p, dist: n.dist, along: n.along } : null);
           }
         } catch (e) {
-          failed++;
-          if (failed >= 3 && failed > done / 3) { fatal = e; return; }
+          failedPts.push(s); errs++;
+          // 키·권한 문제처럼 계속 실패하는 오류는 바로 멈춤
+          if (/키|권한|사용 설정|너무 많/.test(e.message) && errs >= 3) { fatal = e; return; }
         }
         done++;
-        setProgress(done / samples.length);
-        if (Date.now() - lastDraw > 800) { lastDraw = Date.now(); render(current(), false); }
+        setProgress(Math.min(0.99, done / samples.length));
+        if (Date.now() - lastDraw > 800) { lastDraw = Date.now(); offerOrRender(current(), false); }
       }
     }
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    // 실패한 지점은 잠시 뒤 두 번까지 자동으로 다시 시도
+    for (let round = 1; round <= 2 && failedPts.length && myRun === state.runId && !fatal; round++) {
+      setStatus(`연결이 불안정해 빠진 ${failedPts.length}개 지점을 다시 찾는 중… (${round}/2)`);
+      await sleep(1500 * round);
+      queue = failedPts; failedPts = [];
+      await Promise.all(Array.from({ length: 2 }, worker));
+    }
     if (myRun !== state.runId) return;
     if (fatal) throw fatal;
 
     const list = current();
-    render(list, true);
+    // 하나도 없으면 범위를 한 단계 넓혀 한 번만 자동으로 다시 찾기
+    if (!list.length && !opts.widened && !failedPts.length) {
+      const next = WIDTHS.find((w) => w > width);
+      if (next) {
+        state.running = false; updateGo();
+        $('#width').value = String(next);
+        setStatus(`${fmtKm(width)} 안에는 없어서 ${fmtKm(next)}로 넓혀 다시 찾을게요.`);
+        return run({ widened: true });
+      }
+    }
+    offerOrRender(list, true);
+    if (!state.pending) saveResults({ query });
     let msg = `'${query}' ${list.length}곳을 찾았어요. (경로 ${width >= 1000 ? width / 1000 + 'km' : width + 'm'} 이내, 출발지에서 가까운 순)`;
     if (truncated) msg += pages === 1
       ? ` 일부 구간은 결과가 많아 가까운 곳 위주로만 봤어요. '빠짐없이 찾기'를 켜 보세요.`
       : ` 일부 구간은 결과가 아주 많아 다 못 봤을 수 있어요. 거리를 줄여 보세요.`;
-    if (failed) msg += ` (${failed}개 지점은 오류로 건너뜀)`;
-    setStatus(msg);
+    if (opts.widened) msg = `범위를 넓혀서 ` + msg;
+    if (failedPts.length) {
+      const miss = failedPts.slice();
+      setStatus(msg + ` 연결이 끊겨 ${miss.length}개 구간은 못 봤어요.`, true, { label: `빠진 구간 ${miss.length}곳만 다시 찾기`, fn: () => retryPoints(miss, { query, width, radius, pages, seen }) });
+    } else setStatus(msg);
   } catch (e) {
     if (myRun === state.runId) setStatus(e.message, true);
   } finally {
@@ -927,13 +1077,70 @@ async function run() {
   }
 }
 
+async function retryPoints(pts, ctx) {
+  if (state.running) return;
+  const myRun = ++state.runId; state.running = true; updateGo();
+  const route = state.route; let left = [];
+  setStatus(`빠진 ${pts.length}개 구간을 다시 찾는 중…`);
+  try {
+    for (const s of pts) {
+      if (myRun !== state.runId) return;
+      try {
+        const r = await backend.nearby(ctx.query, s[0], s[1], ctx.radius, ctx.pages);
+        for (const p of r.places) {
+          if (ctx.seen.has(p.id)) continue;
+          const n = nearestOnPath([p.x, p.y], route.path, route.cum);
+          ctx.seen.set(p.id, n.dist <= ctx.width ? { ...p, dist: n.dist, along: n.along } : null);
+        }
+      } catch { left.push(s); }
+    }
+    const list = [...ctx.seen.values()].filter(Boolean);
+    state.hold = false; render(list, true); saveResults({ query: ctx.query });
+    if (left.length) setStatus(`아직 ${left.length}개 구간이 연결되지 않았어요.`, true, { label: '다시 시도', fn: () => retryPoints(left, ctx) });
+    else setStatus(`빠진 구간까지 모두 찾았어요. '${ctx.query}' ${list.length}곳.`);
+  } finally { if (myRun === state.runId) { state.running = false; updateGo(); } }
+}
+
 // ---------- 이벤트 ----------
+// 검색 중에 목록이나 지도를 만지면 목록을 고정
+['pointerdown', 'wheel', 'touchstart'].forEach((ev) => {
+  $('#results').addEventListener(ev, () => { if (state.running) state.hold = true; }, { passive: true });
+  $('.mapwrap').addEventListener(ev, () => { if (state.running) state.hold = true; }, { passive: true });
+});
+$('#newBar').addEventListener('click', () => {
+  const list = state.pending; if (!list) return;
+  state.hold = state.running;   // 검색이 끝났으면 고정 해제
+  render(list, !state.running);
+  if (!state.running) saveResults({ query: $('#q').value.trim() });
+});
+$('#recent').addEventListener('click', (e) => {
+  const b = e.target.closest('.rchip'); if (!b || b.dataset.long) { if (b) delete b.dataset.long; return; }
+  const r = state.recent[+b.dataset.i]; if (!r) return;
+  state.to = { name: r.name, x: r.x, y: r.y }; $('#to').value = r.name; save();
+  if (!state.running && $('#q').value.trim()) run(); else $('#q').focus();
+});
+// 최근 목적지를 길게 누르면 목록에서 빼기 (되돌리기 가능)
+let pressT = 0;
+$('#recent').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.rchip'); if (!b) return;
+  pressT = setTimeout(() => {
+    b.dataset.long = '1';
+    const i = +b.dataset.i, gone = state.recent[i]; if (!gone) return;
+    state.recent.splice(i, 1); renderRecent(); save();
+    setStatus(`'${gone.name}'을(를) 최근 목적지에서 뺐어요.`, false, { label: '되돌리기', fn: () => { state.recent.splice(i, 0, gone); renderRecent(); save(); setStatus('되돌렸어요.'); } });
+  }, 650);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => $('#recent').addEventListener(ev, () => clearTimeout(pressT)));
+$('#width').addEventListener('change', () => { const q = $('#q').value.trim(); if (q) { state.widthByQ[q] = +$('#width').value; save(); } });
+$('#bigBtn').addEventListener('click', () => { setBig(!document.documentElement.classList.contains('big')); save(); });
 $('#form').addEventListener('submit', (e) => { e.preventDefault(); run(); });
 $('#chips').innerHTML = PRESETS.map((p) => `<button type="button" class="chip">${esc(p)}</button>`).join('');
 $('#chips').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
   $('#q').value = b.textContent;
+  const w = widthFor(b.textContent); if (w) $('#width').value = String(w);
+  save();
   if (!state.running && $('#to').value.trim()) run();
 });
 $('#swap').addEventListener('click', () => {
@@ -969,6 +1176,8 @@ addEventListener('focus', onReturn);
 setupAC('from');
 setupAC('to');
 load();
+renderRecent();
+restoreResults();
 if (NATIVE) {
   $('#gear').hidden = false;
   if (!getKeys().rest) openSettings();
