@@ -21,6 +21,13 @@
   .tabs { display:flex; gap:6px; margin:10px 0 14px; }
   .tabs button { flex:1; border:1px solid var(--line); background:var(--card); color:var(--sub); padding:9px 0; border-radius:10px; font-size:14px; }
   .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pnav { display:flex; align-items:center; justify-content:space-between; margin:-6px 0 12px; }
+  .pnav button { background:transparent; border:0; color:var(--text); font-size:26px; padding:0 14px; line-height:1; }
+  .pnav button:disabled { opacity:.2; }
+  .pnav span { font-weight:700; font-size:15px; }
+  .pnav.hide { display:none; }
+  .chart { touch-action:pan-y; user-select:none; }
+  .chart .hint { text-align:center; font-size:11px; color:var(--sub); margin-top:2px; }
   .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
   @media (min-width:600px){ .grid { grid-template-columns:repeat(4,1fr); } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
@@ -113,6 +120,7 @@
     <button data-p="year">올해</button>
     <button data-p="all">전체</button>
   </div>
+  <div class="pnav" id="pnav"><button onclick="shiftPeriod(-1)" aria-label="이전">‹</button><span id="plabel"></span><button id="pnext" onclick="shiftPeriod(1)" aria-label="다음">›</button></div>
   <div id="live"></div>
   <div id="park"></div>
   <div class="grid">
@@ -164,12 +172,28 @@ const dur = (min) => min >= 60 ? `${Math.floor(min/60)}시간 ${min%60}분` : `$
 const WD = ['일','월','화','수','목','금','토'];
 const dayLabel = (key) => { const [y,m,d] = key.split('-').map(Number); const w = new Date(Date.UTC(y,m-1,d)).getUTCDay(); return `${m}월 ${d}일 (${WD[w]})`; };
 
-function periodStart(p) {
+// 기간: 탭(주/달/해/전체) + 몇 칸 전인지(pOff: 0=이번, -1=지난 …). 차트를 좌우로 밀거나 ‹ › 로 이동
+let pOff = 0;
+function periodRange(p = period, off = pOff) {
   const n = kd(Date.now()); const y = n.getUTCFullYear(), m = n.getUTCMonth(), d = n.getUTCDate();
-  if (p === 'week') { const w = (n.getUTCDay() + 6) % 7; return Date.UTC(y, m, d - w) - KST; } // 월요일 시작
-  if (p === 'month') return Date.UTC(y, m, 1) - KST;
-  if (p === 'year') return Date.UTC(y, 0, 1) - KST;
-  return 0;
+  if (p === 'week') {
+    const w = (n.getUTCDay() + 6) % 7;                                   // 월요일 시작
+    const from = Date.UTC(y, m, d - w + off * 7) - KST, to = from + 7 * 86400000;
+    const a = kd(from), b = kd(to - 1);
+    return { from, to, label: off === 0 ? '이번 주' : off === -1 ? `지난주 · ${a.getUTCMonth()+1}/${a.getUTCDate()}~${b.getUTCMonth()+1}/${b.getUTCDate()}` : `${a.getUTCMonth()+1}월 ${a.getUTCDate()}일 ~ ${b.getUTCMonth()+1}월 ${b.getUTCDate()}일` };
+  }
+  if (p === 'month') {
+    const from = Date.UTC(y, m + off, 1) - KST, to = Date.UTC(y, m + off + 1, 1) - KST, a = kd(from);
+    return { from, to, label: `${a.getUTCFullYear()}년 ${a.getUTCMonth()+1}월${off === 0 ? ' (이번 달)' : ''}` };
+  }
+  if (p === 'year') return { from: Date.UTC(y + off, 0, 1) - KST, to: Date.UTC(y + off + 1, 0, 1) - KST, label: `${y + off}년` };
+  return { from: 0, to: Infinity, label: '전체' };
+}
+function periodStart(p) { return periodRange(p).from; }
+const periodTrips = () => { const r = periodRange(); return trips.filter(t => t.start >= r.from && t.start < r.to); };
+function shiftPeriod(dir) {
+  if (period === 'all' || pOff + dir > 0) return;
+  pOff += dir; render();
 }
 
 async function load() {
@@ -198,8 +222,11 @@ async function load() {
 }
 
 function render() {
-  const from = periodStart(period);
-  const list = trips.filter(t => t.start >= from);
+  const rg = periodRange(), from = rg.from;
+  const list = periodTrips();
+  document.getElementById('pnav').classList.toggle('hide', period === 'all');
+  document.getElementById('plabel').textContent = rg.label;
+  document.getElementById('pnext').disabled = pOff >= 0;
   const km = list.reduce((a, t) => a + (t.distanceKm || 0), 0);
   const min = list.reduce((a, t) => a + (t.durationMin || 0), 0);
   const bat = list.reduce((a, t) => a + (t.batteryUsed > 0 ? t.batteryUsed : 0), 0);
@@ -211,17 +238,21 @@ function render() {
   const eKwh = eList.reduce((a, t) => a + t.energyUsedKwh, 0), eKm = eList.reduce((a, t) => a + t.distanceKm, 0);
   document.getElementById('sEnergy').innerHTML = eList.length ? `${eKwh.toFixed(1)}<small>kWh</small>` : '<small>기록 대기</small>';
   document.getElementById('sEff').innerHTML = eKm >= 1 ? `${Math.round(eKwh * 1000 / eKm)}<small>Wh/km</small><div class="sub">${(eKm / eKwh).toFixed(1)} km/kWh</div>` : '<small>기록 대기</small>';
-  renderChart(list, from);
+  renderChart(list, from, rg.to);
   renderMonths();
   renderList(list);
 }
 
-function renderChart(list, from) {
+function renderChart(list, from, to) {
   const byDay = {};
   list.forEach(t => { const k = dayKey(t.start); byDay[k] = (byDay[k] || 0) + (t.distanceKm || 0); });
   let days = [];
   if (period === 'week' || period === 'month') {
-    const end = Date.now(); for (let t = from; t <= end; t += 86400000) days.push(dayKey(t));
+    for (let t = from; t < to; t += 86400000) days.push(dayKey(t));      // 기간 전체 날짜 (앞으로 올 날은 빈칸)
+  } else if (period === 'year') {
+    const y0 = kd(from).getUTCFullYear(); const byMon = {};
+    list.forEach(t => { const k = dayKey(t.start).slice(0, 7); byMon[k] = (byMon[k] || 0) + (t.distanceKm || 0); });
+    Object.assign(byDay, byMon); days = Array.from({ length: 12 }, (_, i) => `${y0}-${pad(i + 1)}`);
   } else {
     // 올해/전체: 월별
     const byMon = {}; list.forEach(t => { const k = dayKey(t.start).slice(0, 7); byMon[k] = (byMon[k] || 0) + (t.distanceKm || 0); });
@@ -238,8 +269,20 @@ function renderChart(list, from) {
       + (v && days.length <= 10 ? `<text x="${i*W + W/2}%" y="${H - h - 4}" text-anchor="middle" font-size="10" fill="var(--sub)">${v.toFixed(0)}</text>` : '')
       + `<text x="${i*W + W/2}%" y="${H + 16}" text-anchor="middle" font-size="11" fill="var(--sub)">${label}</text>`;
   }).join('');
-  document.getElementById('chart').innerHTML = `<svg width="100%" height="150"><line x1="0" x2="100%" y1="${H}" y2="${H}" stroke="var(--line)"/>${bars}</svg>`;
+  document.getElementById('chart').innerHTML = `<svg width="100%" height="150"><line x1="0" x2="100%" y1="${H}" y2="${H}" stroke="var(--line)"/>${bars}</svg>${period !== 'all' ? '<div class="hint">← 밀어서 이전 · 다음 →</div>' : ''}`;
 }
+
+// 차트 좌우 스와이프: 오른쪽으로 밀면 이전 기간, 왼쪽으로 밀면 다음 기간
+(() => {
+  let x0 = null, y0 = null;
+  const el = () => document.querySelector('.card.chart');
+  document.addEventListener('touchstart', (e) => { if (!el()?.contains(e.target)) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) shiftPeriod(dx > 0 ? -1 : 1);
+  }, { passive: true });
+})();
 
 function renderList(list) {
   if (!list.length) { document.getElementById('list').innerHTML = '<div class="empty">아직 이 기간의 주행 기록이 없어요.<br>차를 출발→주차하면 자동으로 기록돼요.</div>'; return; }
@@ -671,7 +714,7 @@ function answerFloor(f) {
   const a = window._ask; if (!a) return;
   if (f) saveAnswer(a.t, a.place, a.laps, f);
   else { const m = metaDb(); m['skip:' + a.t.id] = 1; lsSet('floorMeta', m); }
-  renderPark(); renderList(trips.filter(x => x.start >= periodStart(period)));
+  renderPark(); renderList(periodTrips());
 }
 async function reaskFloor() {
   const t = lastParked(); const place = t && placeOf(t.endLoc); if (!place) return;
@@ -879,7 +922,7 @@ window.addEventListener('popstate', (e) => {
 });
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); period = b.dataset.p; render();
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); period = b.dataset.p; pOff = 0; render();
 });
 load();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
