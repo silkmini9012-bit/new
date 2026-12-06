@@ -299,7 +299,7 @@ function renderList(list) {
     const k = dayKey(t.start);
     if (k !== last) { html += `<div class="day"><span>${dayLabel(k)}</span><button class="dayplay" onclick="openDay('${k}')">▶ 하루 경로 재생</button></div>`; last = k; }
     html += `<div class="card trip" onclick="openDetail('${t.id}')">
-      <div><div class="t">${hm(t.start)} → ${hm(t.end)}</div><div class="sub">${dur(t.durationMin)} · 평균 ${t.avgSpeedKmh}km/h${t.batteryUsed != null ? ` · 🔋${t.batteryUsed}%` : ''}${t.whPerKm != null ? ` · ⚡${t.whPerKm}Wh/km` : ''}${floorsDb()[t.id] ? ` · 🅿️${floorsDb()[t.id]}` : ''}</div></div>
+      <div><div class="t">${hm(t.start)} → ${hm(t.end)}</div><div class="sub">${dur(t.durationMin)} · 평균 ${t.avgSpeedKmh}km/h${t.batteryUsed != null ? ` · 🔋${t.batteryUsed}%` : ''}${t.whPerKm != null ? ` · ⚡${t.whPerKm}Wh/km` : ''}${(() => { const fl = floorOf(t); return fl ? ` · 🅿️${fl}` : ''; })()}</div></div>
       <div class="d"><div class="km">${t.distanceKm.toFixed(1)}<span class="sub"> km</span></div></div></div>`;
   });
   document.getElementById('list').innerHTML = html;
@@ -378,7 +378,9 @@ async function openDetail(id) {
   const place = placeOf(t.endLoc);
   if (place) {
     const laps = lapsOf(t.points, place);
-    rows.splice(5, 0, ['주차 층', `${floorName(floorsDb()[t.id]) || '-'}${laps != null ? ` · 램프 ${laps}바퀴` : ''}`]);
+    { const c = ls('lapCache', {}); if (laps != null) { c[`${t.id}@${place.id}`] = laps; lsSet('lapCache', c); } }
+    window._fixT = { t, place, laps };
+    rows.splice(5, 0, ['주차 층', `${floorName(floorOf(t, place)) || '모름'}${laps != null ? ` · 램프 ${laps}바퀴` : ''} <a href="#" onclick="event.preventDefault(); askFloor(_fixT.t, _fixT.place, _fixT.laps, true)">고치기</a>`]);
   }
   document.getElementById('dinfo').innerHTML = rows.map(r => `<div class="row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')
     + `<button class="daybtn" onclick="openDay('${dayKey(t.start)}')">📅 이 날 전체 경로 재생</button>`
@@ -635,9 +637,9 @@ let carVin = '', driving = false, addrCache = {};
 const floorName = (f) => !f ? '' : f === '지상' ? '지상' : f.startsWith('B') ? `지하 ${f.slice(1)}층` : `${parseInt(f)}층`;
 const ls = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || JSON.stringify(d)); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-function floorsDb() { return ls('floors', {}); }
+function floorsDb() { return ls('floorsV2', {}); }                 // 내가 직접 알려준 층만 (자동 판단은 저장 안 하고 매번 계산)
 function placesDb() { return ls('parkPlaces', []); }                 // [{id, lat, lng, name}]
-function samplesDb() { return ls('lapSamples', {}); }                // {placeId: [{trip, laps, floor}]}
+function samplesDb() { return ls('lapSamplesV2', {}); }              // {placeId: [{trip, laps, floor}]}
 function metaDb() { return ls('floorMeta', {}); }
 function lastParked() {
   if (!trips.length) return null;
@@ -674,15 +676,52 @@ async function tripLaps(t, place) {
   if (v != null) { cache[key] = v; lsSet('lapCache', cache); }
   return v;
 }
-// 대응표에서 판단: 가장 가까운 층이 0.4바퀴 안이고, 다른 층보다 확실히 가까울 때만
+// 바퀴 수 → 층: 층마다 '대표 바퀴 수'를 두고 가장 가까운 층으로 판단 (깊을수록 많이 돔).
+// 기본값은 집 주차장 기록(지하1층 ≈1.4바퀴, 지하2층 ≈2.4, 지하3층 ≈3.4)에서 잡았고, 내가 알려준 답이 쌓이면 그 층의 중앙값으로 바뀜.
+const LAP_DEFAULT = { B1: 1.45, B2: 2.4, B3: 3.35, B4: 4.3 };
+function lapCenters(placeId) {
+  const sm = samplesDb()[placeId] || [], c = { ...LAP_DEFAULT };
+  const by = {}; sm.forEach(x => (by[x.floor] ||= []).push(x.laps));
+  Object.entries(by).forEach(([f, arr]) => { arr.sort((a, b) => a - b); c[f] = arr[Math.floor(arr.length / 2)]; });
+  return c;
+}
+// 반환: { floor, sure } — 경계 근처(±0.15바퀴)면 sure=false → 물어봄
 function floorFromLaps(placeId, laps) {
-  const sm = (samplesDb()[placeId] || []);
-  const best = {};
-  sm.forEach(x => { const d = Math.abs(x.laps - laps); if (best[x.floor] == null || d < best[x.floor]) best[x.floor] = d; });
-  const r = Object.entries(best).sort((a, b) => a[1] - b[1]);
-  if (!r.length || r[0][1] > LAP_TOL) return null;
-  if (r[1] && r[1][1] - r[0][1] < LAP_GAP) return null;
-  return r[0][0];
+  if (laps == null) return { floor: null, sure: false };
+  const r = Object.entries(lapCenters(placeId)).filter(([f]) => f.startsWith('B')).map(([f, c]) => [f, Math.abs(c - laps)]).sort((a, b) => a[1] - b[1]);
+  if (laps < 0.9 || r[0][1] > 0.8) return { floor: null, sure: false };          // 거의 안 돎 → 지상이거나 판단 불가
+  const margin = r[1] ? r[1][1] - r[0][1] : 1;
+  return { floor: r[0][0], sure: margin > 0.3 };
+}
+// 같은 주차장 안에서 차만 옮긴 경우(출발도 주차장 안, 이동 150m 미만) → 직전 층 그대로
+function shortRepark(t, place) {
+  return t.startLoc && mDist(t.startLoc, place) <= ZONE_M && (t.distanceKm || 0) < 0.15;
+}
+function prevFloorAt(t, place, depth = 0) {
+  const before = trips.filter(o => o.end < t.start && o.endLoc && mDist(o.endLoc, place) <= PLACE_M).sort((a, b) => b.end - a.end)[0];
+  return before ? floorOf(before, place, depth) : null;
+}
+// 목록에 🅿️층을 띄우려고, 지정 장소에 세운 최근 주행들의 바퀴 수를 미리 계산해 둠
+async function warmLaps() {
+  if (warmLaps.busy) return; warmLaps.busy = true;
+  let changed = false;
+  try {
+    const cache = ls('lapCache', {});
+    for (const t of [...trips].sort((a, b) => b.end - a.end).slice(0, 80)) {
+      const place = placeOf(t.endLoc);
+      if (place && cache[`${t.id}@${place.id}`] == null) { await tripLaps(t, place); changed = true; }
+    }
+  } finally { warmLaps.busy = false; }
+  if (changed) renderList(periodTrips());
+}
+// 한 주행의 층: 내가 알려준 답 > 차만 옮김(직전 층) > 바퀴 수 판단. 바퀴 수는 캐시된 값만 사용(동기)
+function floorOf(t, place = placeOf(t.endLoc), depth = 0) {
+  if (!place) return null;
+  const mine = floorsDb()[t.id]; if (mine) return mine;
+  if (depth < 5 && shortRepark(t, place)) return prevFloorAt(t, place, depth + 1);
+  const laps = ls('lapCache', {})[`${t.id}@${place.id}`];
+  const r = floorFromLaps(place.id, laps);
+  return r.floor;
 }
 function saveAnswer(t, place, laps, f) {
   const db = floorsDb(); db[t.id] = f; lsSet('floors', db);
@@ -784,11 +823,14 @@ async function renderPark() {
   if (place && !f) {
     const laps = await tripLaps(t, place);
     if (seq !== parkSeq) return;
-    const auto = laps != null ? floorFromLaps(place.id, laps) : null;
-    if (auto) { const db = floorsDb(); db[t.id] = auto; lsSet('floors', db); f = auto; }       // 대응표로 자동 저장
-    else if (Date.now() - t.end < 12 * 3600e3) askFloor(t, place, laps);                      // 처음 보는 바퀴 수 → 물어봄
+    let r = floorFromLaps(place.id, laps);
+    if (shortRepark(t, place)) { const pf = prevFloorAt(t, place); if (pf) r = { floor: pf, sure: true }; }
+    f = r.floor;
+    // 확실하지 않으면(경계 근처·거의 안 돎) 주차 후 12시간 안에 앱을 열 때 물어봄. 답하면 그 바퀴 수를 그 층으로 저장
+    if (!r.sure && Date.now() - t.end < 12 * 3600e3) askFloor(t, place, laps);
     draw(addrCache[`${lat.toFixed(4)},${lng.toFixed(4)}`]);
   }
+  warmLaps();
   const name = await placeName(lat, lng);
   if (name && seq === parkSeq) draw(name);
 }
