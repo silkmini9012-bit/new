@@ -1,7 +1,9 @@
 'use strict';
 // DriveLog 클라우드 서버 (여러 사용자)
-//  - 웹/앱 화면 + API + 테슬라 로그인(OAuth) + 공개키 제공      : http://0.0.0.0:8080  (Funnel 443 → 여기)
-//  - 텔레메트리(MQTT) 받아서 사용자별 주행 기록·알림             : mqtt://mosquitto:1883
+//  사용자마다 자기 테슬라 개발자 앱(Client ID/Secret, 월 $10 무료 할인, 요금도 본인)을 씀.
+//  테슬라는 개발자 앱마다 다른 도메인을 요구해서, 사용자마다 u-xxxxxx.<BASE_DOMAIN> 전용 주소와 전용 키를 만들어 줌.
+//  - 웹/앱 화면 + API + 테슬라 로그인 + 사용자별 공개키 : http://0.0.0.0:8080  (Caddy가 HTTPS 처리, *.BASE_DOMAIN)
+//  - 텔레메트리(MQTT) → 사용자별 주행 기록·알림          : mqtt://mosquitto:1883  (차 → BASE_DOMAIN:8443)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +12,7 @@ const { execFileSync } = require('child_process');
 const mqtt = require('mqtt');
 const store = require('./lib/store');
 const users = require('./lib/users');
+const spaces = require('./lib/spaces');
 const tesla = require('./lib/tesla');
 const { notify } = require('./lib/notify');
 const { reverseGeocode } = require('./lib/kakao');
@@ -17,10 +20,8 @@ const { DriveTracker, distanceKm, formatDuration, kakaoMapUrl, parseJsonish, nor
 const { TripRecorder } = require('./lib/trips');
 
 const PORT = Number(process.env.PORT || 8080);
-const HOST = (process.env.PUBLIC_HOST || '').trim(); // 예: drivelog.tailXXXX.ts.net
+const HOST = spaces.BASE(); // 운영자 도메인. 예: mydrivelog.duckdns.org (차 텔레메트리도 여기로)
 const TELEMETRY_PORT = Number(process.env.TELEMETRY_PUBLIC_PORT || 8443);
-const PROXY_HOST = process.env.PROXY_HOST || 'proxy';
-const PROXY_PORT = Number(process.env.PROXY_PORT || 4443);
 const PUBLIC = path.join(__dirname, 'public');
 const KEY_PATH = '/.well-known/appspecific/com.tesla.3p.public-key.pem';
 const EXP_DAYS = 300;
@@ -34,28 +35,7 @@ const FIELDS = {
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-// ───────── 키 / 인증서 준비 ─────────
-function ensureKeys() {
-  const dir = store.p('keys');
-  fs.mkdirSync(dir, { recursive: true });
-  const priv = path.join(dir, 'private-key.pem');
-  if (!fs.existsSync(priv)) {
-    const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    fs.writeFileSync(priv, privateKey.export({ type: 'sec1', format: 'pem' }), { mode: 0o644 });
-    log('앱 키 생성');
-  }
-  if (!fs.existsSync(path.join(dir, 'tls-cert.pem'))) {
-    try {
-      execFileSync('openssl', ['req', '-x509', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-keyout', path.join(dir, 'tls-key.pem'), '-out', path.join(dir, 'tls-cert.pem'), '-sha256', '-days', '3650', '-subj', `/CN=${PROXY_HOST}`, '-addext', `subjectAltName=DNS:${PROXY_HOST},DNS:localhost`], { stdio: 'ignore' });
-      fs.chmodSync(path.join(dir, 'tls-key.pem'), 0o644);
-    } catch (e) {
-      log('프록시 인증서 생성 실패', e.message);
-    }
-  }
-  return crypto.createPublicKey(fs.readFileSync(priv)).export({ type: 'spki', format: 'pem' });
-}
-const PUBLIC_KEY = ensureKeys();
-
+// ───────── 텔레메트리 서버 설정 / 인증서 ─────────
 function telemetryConf() {
   const dir = store.p('telemetry');
   fs.mkdirSync(dir, { recursive: true });
@@ -81,20 +61,21 @@ function telemetryCa() {
   return [...pems.slice(1), ...roots].join('\n') + '\n';
 }
 
-// 테슬라에 이 서버 도메인을 파트너로 등록 (한 번이면 됨, 실패하면 1시간마다 재시도)
-async function registerPartner() {
-  if (!HOST || !process.env.TESLA_CLIENT_ID) return;
-  const s = store.readJson('server.json');
-  if (s.partnerDomain === HOST) return;
-  try {
-    const token = await tesla.partnerToken();
-    await tesla.api('POST', '/api/1/partner_accounts', { token, body: { domain: HOST } });
-    store.updateJson('server.json', { partnerDomain: HOST, partnerAt: Date.now() });
-    log('파트너 등록 완료', HOST);
-  } catch (e) {
-    log('파트너 등록 실패 (테슬라 개발자 앱의 허용 출처에 https://' + HOST + ' 가 있어야 해요):', e.message);
-    setTimeout(registerPartner, 3600e3);
+// 사용자 공간의 도메인을 그 사용자의 개발자 앱에 파트너로 등록
+async function registerPartner(sp) {
+  const c = spaces.creds(sp);
+  const token = await tesla.partnerToken(c);
+  // 테슬라가 공개키를 받아 가기 전에 HTTPS 인증서가 발급돼 있도록 한 번 불러 둠
+  for (let i = 0; i < 6; i++) {
+    try {
+      const r = await fetch(`https://${sp.host}/.well-known/appspecific/com.tesla.3p.public-key.pem`, { signal: AbortSignal.timeout(15000) });
+      if (r.ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 5000));
   }
+  await tesla.api('POST', '/api/1/partner_accounts', { token, body: { domain: sp.host } });
+  sp.partnerAt = Date.now();
+  spaces.save(sp);
 }
 
 // ───────── 차량 작업 ─────────
@@ -117,10 +98,20 @@ async function vehicleStatus(u, vin) {
 }
 
 async function configureVehicle(u, vin) {
+  const sp = spaces.get(u.space);
+  if (!sp) throw new Error('개발자 앱 연결 정보가 없어요. 처음 설정을 다시 해 주세요.');
   const exp = Math.floor(Date.now() / 1000) + EXP_DAYS * 86400;
-  const body = { vins: [vin], config: { hostname: HOST, port: TELEMETRY_PORT, ca: telemetryCa(), exp, fields: FIELDS } };
-  const ca = fs.readFileSync(store.p('keys/tls-cert.pem'));
-  const res = await tesla.viaProxy(u, 'POST', '/api/1/vehicles/fleet_telemetry_config', body, { host: PROXY_HOST, port: PROXY_PORT, ca });
+  const config = { hostname: HOST, port: TELEMETRY_PORT, ca: telemetryCa(), exp, fields: FIELDS };
+  // 사용자 키로 설정에 서명 (테슬라 공식 도구 tesla-jws) → 사용자 토큰으로 전송
+  const tmp = path.join(require('os').tmpdir(), `cfg-${crypto.randomBytes(6).toString('hex')}.json`);
+  fs.writeFileSync(tmp, JSON.stringify(config));
+  let token;
+  try {
+    token = execFileSync(process.env.TESLA_JWS || 'tesla-jws', ['-key-file', spaces.keyFile(sp), '-fleet', 'sign', 'TelemetryClient', tmp], { encoding: 'utf8', timeout: 20000 }).trim();
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  const res = await tesla.api('POST', '/api/1/vehicles/fleet_telemetry_config_jws', { u, body: { vins: [vin], token } });
   const r = res.response || res;
   const skipped = Object.entries(r.skipped_vehicles || {}).find(([, list]) => Array.isArray(list) && list.includes(vin));
   if (skipped) {
@@ -240,7 +231,7 @@ function send(res, code, body, type = 'application/json; charset=utf-8', headers
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => [c.slice(0, c.indexOf('=')), decodeURIComponent(c.slice(c.indexOf('=') + 1))]));
-const setCookie = (name, val, maxAge) => `${name}=${encodeURIComponent(val)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+const setCookie = (name, val, maxAge) => `${name}=${encodeURIComponent(val)}; Path=/; Domain=${HOST}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 async function readBody(req) {
   let s = '';
   for await (const c of req) {
@@ -257,7 +248,7 @@ function sessionUser(req) {
   const c = cookies(req).dl_s || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   return users.fromSession(c);
 }
-const redirectUri = () => `https://${HOST}/auth/callback`;
+const redirectUri = (sp) => `https://${sp.host}/auth/callback`;
 
 function tripsOf(u) {
   const out = [];
@@ -282,52 +273,97 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
 
-  if (p === KEY_PATH) return send(res, 200, PUBLIC_KEY, 'application/x-pem-file');
+  const sp = spaces.fromHost(req.headers.host);
+  if (p === KEY_PATH) return sp ? send(res, 200, spaces.publicKey(sp), 'application/x-pem-file') : send(res, 404, 'not found', 'text/plain');
   if (p === '/healthz') return send(res, 200, { ok: true });
+  // Caddy가 인증서를 발급해도 되는 주소인지 물어봄 (운영자 도메인 + 만들어진 사용자 주소만)
+  if (p === '/caddy/ask') {
+    const d = (url.searchParams.get('domain') || '').toLowerCase();
+    return send(res, d === HOST || spaces.fromHost(d) ? 200 : 404, '');
+  }
+  // 사용자 전용 주소로 들어오면 (로그인 콜백, 공개키 외에는) 운영자 주소로 보냄
+  if (sp && p !== '/auth/callback') return send(res, 302, '', 'text/plain', { Location: `https://${HOST}${p}${url.search}` });
 
-  // ── 테슬라 로그인 ──
+  // ── 처음 설정: 내 개발자 앱 만들기 → Client ID/Secret 등록 (로그인 전) ──
+  const setupSpace = () => {
+    const [sub, tok] = (cookies(req).dl_setup || '').split('.');
+    const s = spaces.get(sub);
+    return s && s.setupToken === tok ? s : null;
+  };
+  if (p === '/api/space' && req.method === 'POST') {
+    const s = setupSpace() || spaces.create();
+    const out = { sub: s.sub, origin: `https://${s.host}`, redirect: `https://${s.host}/auth/callback`, hasCreds: !!s.clientId, partner: !!s.partnerAt };
+    return send(res, 200, out, undefined, { 'Set-Cookie': setCookie('dl_setup', `${s.sub}.${s.setupToken}`, 30 * 86400) });
+  }
+  if (p === '/api/space/credentials' && req.method === 'POST') {
+    const s = setupSpace();
+    if (!s) return send(res, 400, { error: '처음부터 다시 시작해 주세요.' });
+    const { clientId, clientSecret } = await readBody(req);
+    if (!/^[\w-]{20,80}$/.test(clientId || '') || !(clientSecret || '').trim()) return send(res, 400, { error: 'Client ID와 Client Secret을 정확히 붙여 넣어 주세요.' });
+    spaces.setCreds(s, clientId.trim(), clientSecret.trim());
+    try {
+      await registerPartner(s);
+    } catch (e) {
+      const m = e.message;
+      const hint = /401|invalid_client|unauthorized/i.test(m) ? 'Client ID 또는 Secret이 맞지 않아요.'
+        : /origin|allowed|domain/i.test(m) ? `개발자 앱의 "허용되는 출처 URL"에 https://${s.host} 가 있는지 확인해 주세요.`
+        : /taken/i.test(m) ? '이 주소는 이미 다른 개발자 앱에 등록돼 있어요. 처음부터 다시 시작해 주세요.'
+        : /payment|billing|402/i.test(m) ? '개발자 계정에 결제 정보를 먼저 등록해 주세요.'
+        : '테슬라 확인에 실패했어요. 개발자 앱이 승인됐는지 확인 후 다시 시도해 주세요.';
+      log('파트너 등록 실패', s.sub, m);
+      return send(res, 400, { error: hint, detail: m.slice(0, 200) });
+    }
+    return send(res, 200, { ok: true });
+  }
+
+  // ── 테슬라 로그인 (사용자 자신의 개발자 앱으로) ──
   if (p === '/auth/login') {
-    const state = crypto.randomBytes(16).toString('hex') + (url.searchParams.get('app') ? '.app' : '');
-    return send(res, 302, '', 'text/plain', { Location: tesla.authorizeUrl(redirectUri(), state), 'Set-Cookie': setCookie('dl_st', state, 600) });
+    const s = setupSpace() || spaces.get(url.searchParams.get('space'));
+    if (!s?.clientId) return send(res, 302, '', 'text/plain', { Location: '/' });
+    const state = `${s.sub}.${crypto.randomBytes(12).toString('hex')}${url.searchParams.get('app') ? '.app' : ''}`;
+    return send(res, 302, '', 'text/plain', { Location: tesla.authorizeUrl(s.clientId, redirectUri(s), state), 'Set-Cookie': setCookie('dl_st', state, 900) });
   }
   if (p === '/auth/callback') {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code');
-    // 앱(외부 브라우저)에서 시작한 로그인은 쿠키가 브라우저에만 있으므로 state 형식만 확인
     const fromApp = state.endsWith('.app');
-    if (!code || (!fromApp && cookies(req).dl_st !== state)) return send(res, 400, page('로그인 실패', '다시 시도해 주세요.'), 'text/html; charset=utf-8');
+    const s = spaces.get(state.split('.')[0]);
+    if (!code || !s || s.sub !== sp?.sub || (!fromApp && cookies(req).dl_st !== state)) return send(res, 400, page('로그인 실패', '다시 시도해 주세요.'), 'text/html; charset=utf-8');
     try {
-      const { tokens, sub } = await tesla.exchangeCode(code, redirectUri());
+      const { tokens, sub } = await tesla.exchangeCode(code, redirectUri(s), spaces.creds(s));
       let email = '';
       try {
         email = (await tesla.api('GET', '/api/1/users/me', { token: tokens.access_token })).response?.email || '';
       } catch {}
       const u = users.upsertFromLogin(sub || crypto.createHash('sha256').update(email || tokens.refresh_token).digest('hex').slice(0, 32), email, tokens);
-      // 이 계정의 차량을 연결
+      // 공간 연결: 한 사람 = 한 개발자 앱. 예전 공간이 다르면 새 것으로 바꿈
+      if (u.space && u.space !== s.sub && spaces.get(u.space)?.owner === u.id) spaces.remove(spaces.get(u.space));
+      u.space = s.sub;
+      s.owner = u.id;
+      spaces.save(s);
       try {
         const list = (await tesla.api('GET', '/api/1/vehicles', { u })).response || [];
         list.forEach((v) => users.linkVin(u, v.vin));
         u.vehicles = { ...(u.vehicles || {}) };
         list.forEach((v) => (u.vehicles[v.vin] = { ...(u.vehicles[v.vin] || {}), name: v.display_name || '' }));
         if (list[0]?.display_name && u.carName === '내 테슬라') u.carName = list[0].display_name;
-        users.save(u);
       } catch (e) {
         log('차량 목록 실패', e.message);
       }
+      users.save(u);
       const sess = users.newSession(u);
-      log(`로그인: ${u.id.slice(0, 8)} (${(u.vins || []).length}대)`);
+      log(`로그인: ${u.id.slice(0, 8)} (${s.sub}, ${(u.vins || []).length}대)`);
       if (fromApp) return send(res, 302, '', 'text/plain', { Location: `drivelog://auth?s=${encodeURIComponent(sess)}` });
-      return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': setCookie('dl_s', sess, 400 * 86400) });
+      return send(res, 302, '', 'text/plain', { Location: `https://${HOST}/`, 'Set-Cookie': setCookie('dl_s', sess, 400 * 86400) });
     } catch (e) {
       log('로그인 오류', e.message);
-      return send(res, 500, page('로그인 실패', '테슬라 로그인 처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.'), 'text/html; charset=utf-8');
+      return send(res, 500, page('로그인 실패', '테슬라 로그인 처리 중 문제가 생겼어요. 개발자 앱의 리디렉션 URI가 맞는지 확인하고 다시 시도해 주세요.'), 'text/html; charset=utf-8');
     }
   }
-  // 앱이 받은 세션을 WebView 쿠키로 넣기 위한 진입점
   if (p === '/auth/session') {
-    const s = url.searchParams.get('s') || '';
-    if (!users.fromSession(s)) return send(res, 302, '', 'text/plain', { Location: '/' });
-    return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': setCookie('dl_s', s, 400 * 86400) });
+    const ss = url.searchParams.get('s') || '';
+    if (!users.fromSession(ss)) return send(res, 302, '', 'text/plain', { Location: '/' });
+    return send(res, 302, '', 'text/plain', { Location: '/', 'Set-Cookie': setCookie('dl_s', ss, 400 * 86400) });
   }
 
   // ── 화면 ──
@@ -340,17 +376,17 @@ async function handle(req, res) {
 
   // ── API (로그인 필요) ──
   const u = sessionUser(req);
-  if (p === '/api/config') return send(res, 200, { host: HOST, kakaoJsKey: process.env.KAKAO_JS_KEY || '', ntfyServer: process.env.NTFY_SERVER || 'https://ntfy.sh', operator: process.env.OPERATOR_NAME || '', contact: process.env.OPERATOR_CONTACT || '' });
+  if (p === '/api/config') return send(res, 200, { host: HOST, kakaoJsKey: process.env.KAKAO_JS_KEY || '', ntfyServer: process.env.NTFY_SERVER || 'https://ntfy.sh', operator: process.env.OPERATOR_NAME || '', contact: process.env.OPERATOR_CONTACT || '', devPortal: 'https://developer.tesla.com' });
   if (!u) return send(res, 401, { error: 'login' });
 
   try {
     if (p === '/api/me') {
-      return send(res, 200, { id: u.id, email: u.email, carName: u.carName, ntfyTopic: u.ntfyTopic, ntfyServer: process.env.NTFY_SERVER || 'https://ntfy.sh', vins: u.vins, vehicles: u.vehicles || {}, onboarded: !!u.onboarded, host: HOST });
+      return send(res, 200, { id: u.id, email: u.email, carName: u.carName, ntfyTopic: u.ntfyTopic, ntfyServer: process.env.NTFY_SERVER || 'https://ntfy.sh', vins: u.vins, vehicles: u.vehicles || {}, onboarded: !!u.onboarded, host: HOST, spaceHost: spaces.get(u.space)?.host || '' });
     }
     if (p === '/api/status' && req.method === 'GET') {
       const vin = url.searchParams.get('vin') || u.vins[0];
       if (!u.vins.includes(vin)) return send(res, 404, { error: 'vin' });
-      return send(res, 200, { ...(await vehicleStatus(u, vin)), keyLink: `https://tesla.com/_ak/${HOST}?vin=${vin}` });
+      return send(res, 200, { ...(await vehicleStatus(u, vin)), keyLink: `https://tesla.com/_ak/${spaces.get(u.space)?.host}?vin=${vin}` });
     }
     if (p === '/api/configure' && req.method === 'POST') {
       const { vin } = await readBody(req);
@@ -387,6 +423,8 @@ async function handle(req, res) {
         } catch {}
       }
       users.remove(u);
+      const msp = spaces.get(u.space);
+      if (msp && msp.owner === u.id) spaces.remove(msp);
       log(`탈퇴: ${u.id.slice(0, 8)}`);
       return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': setCookie('dl_s', '', 0) });
     }
@@ -430,7 +468,7 @@ async function handleCompat(req, res) {
 }
 
 if (require.main === module) {
-  if (!HOST) log('⚠ PUBLIC_HOST가 비어 있어요 (.env)');
+  if (!HOST) log('⚠ BASE_DOMAIN이 비어 있어요 (.env)');
   http.createServer((req, res) => handleCompat(req, res).catch((e) => send(res, 500, { error: e.message }))).listen(PORT, '0.0.0.0', () => log(`DriveLog 서버 http://0.0.0.0:${PORT}  (공개 주소 https://${HOST})`));
   const client = mqtt.connect(process.env.MQTT_URL || 'mqtt://mosquitto:1883', { reconnectPeriod: 3000 });
   client.on('connect', () => {
@@ -444,7 +482,7 @@ if (require.main === module) {
       log('텔레메트리 처리 오류', e.message);
     }
   });
-  registerPartner();
+  setInterval(spaces.cleanup, 24 * 3600e3);
   setInterval(() => renewConfigs().catch(() => {}), 12 * 3600e3);
   setTimeout(() => renewConfigs().catch(() => {}), 60e3);
 }

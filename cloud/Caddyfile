@@ -1,0 +1,18 @@
+{
+	email {$ACME_EMAIL}
+	# 사용자 전용 주소(u-xxxxxx.도메인)는 처음 접속할 때 인증서 발급. 서버가 허락한 주소만
+	on_demand_tls {
+		ask http://app:8080/caddy/ask
+	}
+}
+
+{$BASE_DOMAIN} {
+	reverse_proxy app:8080
+}
+
+*.{$BASE_DOMAIN} {
+	tls {
+		on_demand
+	}
+	reverse_proxy app:8080
+}

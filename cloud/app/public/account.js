@@ -52,18 +52,71 @@
         </ul>
       </div>
       <label class="agree"><input type="checkbox" id="agree"> 위 내용을 확인했고, 차량 위치정보 수집·이용에 동의해요.</label>
-      <button class="btn" id="go" disabled>테슬라 계정으로 시작하기</button>
-      <p class="small" style="margin-top:14px">테슬라 로그인 화면에서 "차량 정보"와 "차량 위치" 권한을 모두 허용해 주세요. 비밀번호는 이 앱에 저장되지 않아요.</p>`);
+      <button class="btn" id="go" disabled>시작하기</button>
+      <p class="small" style="margin-top:14px">내 테슬라 계정의 API로 동작해요. 테슬라 비밀번호는 이 앱에 저장되지 않아요.</p>`);
     const cb = el.querySelector('#agree'), go = el.querySelector('#go');
+    go.textContent = '시작하기';
     cb.onchange = () => (go.disabled = !cb.checked);
-    go.onclick = () => { location.href = inApp ? '/auth/login?app=1' : '/auth/login'; };
+    go.onclick = () => devApp();
+    const again = document.createElement('div');
+    again.innerHTML = `<details><summary>이미 쓰고 있어요 (다른 폰에서 로그인)</summary>
+      <p class="small">처음 설정 때 받은 내 전용 코드(u-로 시작)를 입력하세요. 계정 메뉴에서도 볼 수 있어요.</p>
+      <input type="text" id="code" placeholder="u-xxxxxx"><button class="btn ghost" id="relog">로그인</button></details>`;
+    el.querySelector('.in').appendChild(again);
+    again.querySelector('#relog').onclick = () => { const c = again.querySelector('#code').value.trim().toLowerCase(); if (/^u-[a-z0-9]{6}$/.test(c)) location.href = `/auth/login?space=${c}${inApp ? '&app=1' : ''}`; };
+  }
+
+  // ── 내 테슬라 개발자 앱 만들기 (사용자 본인 API, 월 $10 무료 할인) ──
+  async function devApp() {
+    close();
+    const sp = (await api('/api/space', { method: 'POST' })).data;
+    if (sp.hasCreds && sp.partner) return readyToLogin(sp);
+    const copy = (id, v) => `<div style="display:flex;gap:6px;margin-top:6px"><input type="text" readonly value="${esc(v)}" id="${id}" style="flex:1;font-size:13px"><button class="btn ghost" style="width:auto;margin:0;padding:10px 12px" onclick="navigator.clipboard.writeText(document.getElementById('${id}').value);this.textContent='복사됨'">복사</button></div>`;
+    const el = $(`<div class="steps"><i class="on"></i><i></i><i></i><i></i></div>
+      <h2>내 테슬라 개발자 앱 만들기</h2>
+      <p>이 서비스는 <b>내 테슬라 계정의 API</b>로 동작해요. 테슬라가 개인 개발자에게 매달 $10 할인을 줘서, 차 1~2대 기록은 보통 무료로 충분해요. 처음 한 번만 하면 돼요 (약 10분).</p>
+      <a class="btn" href="https://developer.tesla.com/dashboard" target="_blank">테슬라 개발자 사이트 열기</a>
+      <div class="box small">
+        <b style="color:var(--text)">순서</b>
+        <ol style="padding-left:18px;margin:8px 0 0">
+          <li>테슬라 계정으로 로그인 (처음이면 2단계 인증 설정)</li>
+          <li><b>새 앱 만들기</b> → 앱 이름·설명은 자유 (예: 내 주행 기록, 개인용 주행 기록)</li>
+          <li>OAuth 방식: <b>인증 코드 + 기기 간(machine-to-machine)</b> 선택</li>
+          <li><b>허용된 출처(Origin)</b>에 아래 첫 번째 주소</li>
+          <li><b>리디렉션 URI</b>에 아래 두 번째 주소</li>
+          <li>권한(범위): <b>차량 정보</b>, <b>차량 위치</b> 체크 (프로필 정보도 체크)</li>
+          <li><b>결제 정보</b> 등록 → 사용 한도를 작게 설정해 두면 안심 (월 $10까지 무료 할인)</li>
+          <li>만들어진 앱의 <b>Client ID</b>, <b>Client Secret</b>을 복사</li>
+        </ol>
+      </div>
+      <div class="box"><b>허용된 출처</b>${copy('o', sp.origin)}<b style="display:block;margin-top:12px">리디렉션 URI</b>${copy('r', sp.redirect)}
+        <p class="small" style="margin-top:10px">내 전용 코드: <b style="user-select:all">${esc(sp.sub)}</b> (다른 폰에서 로그인할 때 필요해요)</p></div>
+      <div class="box"><b>만든 앱 정보 붙여 넣기</b>
+        <input type="text" id="cid" placeholder="Client ID" style="margin-top:8px" autocomplete="off">
+        <input type="text" id="sec" placeholder="Client Secret" style="margin-top:8px" autocomplete="off">
+        <button class="btn" id="save">확인</button><div id="msg"></div></div>`);
+    el.querySelector('#save').onclick = async (e) => {
+      e.target.disabled = true; el.querySelector('#msg').innerHTML = '<p>테슬라에 확인하는 중… (최대 1분)</p>';
+      const r = await api('/api/space/credentials', { method: 'POST', body: JSON.stringify({ clientId: el.querySelector('#cid').value.trim(), clientSecret: el.querySelector('#sec').value.trim() }) });
+      e.target.disabled = false;
+      if (r.status === 200) return readyToLogin(sp);
+      el.querySelector('#msg').innerHTML = `<p class="err">${esc(r.data.error || '실패했어요')}</p>`;
+    };
+  }
+  function readyToLogin(sp) {
+    close();
+    $(`<div class="steps"><i class="on"></i><i class="on"></i><i></i><i></i></div>
+      <h2>개발자 앱 연결 완료 ✓</h2>
+      <p>이제 내 테슬라 계정으로 로그인해서 차량 접근을 허락해 주세요. 권한 화면에서 <b>차량 정보</b>와 <b>차량 위치</b>를 모두 허용해야 해요.</p>
+      <a class="btn" href="/auth/login?space=${esc(sp.sub)}${inApp ? '&app=1' : ''}">테슬라 계정으로 로그인</a>
+      <p class="small">내 전용 코드: <b style="user-select:all">${esc(sp.sub)}</b></p>`);
   }
 
   // ── 처음 설정 ──
   async function onboard(step = 0, vin) {
     close();
     vin = vin || me.vins[0];
-    const bar = (n) => `<div class="steps">${[0, 1, 2].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
+    const bar = (n) => `<div class="steps">${[0, 1, 2, 3].map(i => `<i class="${i <= n + 1 ? 'on' : ''}"></i>`).join('')}</div>`;
     if (!me.vins.length) {
       const el = $(`<h2>차량을 찾지 못했어요</h2><p>이 테슬라 계정에 등록된 차량이 없어요. 차량 소유자 계정이나, 차를 공유받은 계정으로 로그인했는지 확인해 주세요.</p>
         <button class="btn" id="re">다시 확인</button><button class="btn ghost" id="out">다른 계정으로 로그인</button>`);
@@ -72,7 +125,7 @@
       return;
     }
     if (step === 0) {
-      const el = $(`${bar(0)}<h2>1. 차에 키 추가</h2>
+      const el = $(`${bar(0)}<h2>차에 키 추가</h2>
         <p>이 앱이 차의 기록을 받으려면, 테슬라 앱에서 이 서비스의 "가상 키"를 한 번 승인해야 해요.</p>
         ${me.vins.length > 1 ? `<div class="box"><b>차량 선택</b><select id="vin" style="width:100%;margin-top:8px;padding:10px;border-radius:8px;background:var(--bg);color:inherit;border:1px solid var(--line)">${me.vins.map(v => `<option value="${v}" ${v === vin ? 'selected' : ''}>${esc(me.vehicles[v]?.name || '')} …${v.slice(-6)}</option>`).join('')}</select></div>` : ''}
         <ol style="padding-left:18px">
@@ -83,7 +136,7 @@
         <a class="btn" id="key" target="_blank">테슬라 앱에서 키 추가</a>
         <button class="btn ghost" id="chk">추가했어요 · 확인하기</button><div id="msg"></div>`);
       const sel = el.querySelector('#vin'); if (sel) sel.onchange = () => onboard(0, sel.value);
-      el.querySelector('#key').href = `https://tesla.com/_ak/${conf.host}?vin=${vin}`;
+      el.querySelector('#key').href = `https://tesla.com/_ak/${me.spaceHost}?vin=${vin}`;
       el.querySelector('#chk').onclick = async (e) => {
         e.target.disabled = true; el.querySelector('#msg').innerHTML = '<p>확인 중…</p>';
         const r = await api(`/api/status?vin=${vin}`);
@@ -94,7 +147,7 @@
       return;
     }
     if (step === 1) {
-      const el = $(`${bar(1)}<h2>2. 실시간 기록 켜기</h2>
+      const el = $(`${bar(1)}<h2>실시간 기록 켜기</h2>
         <p>차가 움직일 때 위치·속도 같은 정보를 이 서비스로 보내도록 설정해요. 차가 잠들어 있으면 깨어날 때 적용돼요.</p>
         <button class="btn" id="cfg">실시간 기록 켜기</button><div id="msg"></div>`);
       el.querySelector('#cfg').onclick = async (e) => {
@@ -108,7 +161,7 @@
     }
     if (step === 2) {
       const host = (me.ntfyServer || 'https://ntfy.sh').replace(/^https?:\/\//, '');
-      const el = $(`${bar(2)}<h2>3. 출발·주차 알림 받기</h2>
+      const el = $(`${bar(2)}<h2>출발·주차 알림 받기</h2>
         <p>알림은 무료 알림 앱 <b>ntfy</b>로 와요. 설치한 뒤 "알림 구독하기"를 누르면 끝이에요.</p>
         <a class="btn ghost" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank">① ntfy 앱 설치 (Play 스토어)</a>
         <a class="btn ghost" href="ntfy://${host}/${me.ntfyTopic}">② 알림 구독하기</a>
@@ -123,7 +176,7 @@
   // ── 계정 메뉴 ──
   function menu() {
     close();
-    const el = $(`<h2>계정</h2><p class="small">${esc(me.email || '')}</p>
+    const el = $(`<h2>계정</h2><p class="small">${esc(me.email || '')}${me.spaceHost ? `<br>내 전용 코드: <b style="user-select:all">${esc(me.spaceHost.split('.')[0])}</b>` : ''}</p>
       <div class="box"><b>차 이름</b><input type="text" id="nm" value="${esc(me.carName)}" style="margin-top:8px"><button class="btn ghost" id="save">저장</button></div>
       <button class="btn ghost" id="setup">차량 연결·알림 다시 설정</button>
       <button class="btn ghost" id="test">테스트 알림 보내기</button>
@@ -135,7 +188,7 @@
     el.querySelector('#test').onclick = async (e) => { const r = await api('/api/notify-test', { method: 'POST' }); e.target.textContent = r.data.ok ? '보냈어요 ✓' : '실패'; };
     el.querySelector('#out').onclick = logout;
     el.querySelector('#del').onclick = async () => {
-      if (!confirm('정말 탈퇴할까요? 주행 기록이 모두 삭제되고 되돌릴 수 없어요.')) return;
+      if (!confirm('정말 탈퇴할까요? 주행 기록이 모두 삭제되고 되돌릴 수 없어요. (테슬라 개발자 사이트의 내 앱은 직접 삭제해 주세요)')) return;
       await api('/api/account', { method: 'DELETE' }); location.href = '/';
     };
     el.querySelector('#cl').onclick = close;

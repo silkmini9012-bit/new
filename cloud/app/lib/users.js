@@ -133,4 +133,4 @@ function remove(u) {
   return orphan;
 }
 
-module.exports = { get, save, all, upsertFromLogin, setTokens, tokens, newSession, fromSession, dropSession, linkVin, usersForVin, vinMap, remove, safeId };
+module.exports = { seal, open, get, save, all, upsertFromLogin, setTokens, tokens, newSession, fromSession, dropSession, linkVin, usersForVin, vinMap, remove, safeId };
