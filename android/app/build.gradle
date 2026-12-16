@@ -6,12 +6,15 @@ android {
     namespace 'com.mhlee.drivelog'
     compileSdk 34
 
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'com.mhlee.drivelog'
         minSdk 24
         targetSdk 34
         versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
         versionName "1.0.${System.getenv('VERSION_CODE') ?: '1'}"
+        // 기본 서버 주소 (CI 변수 DRIVELOG_SERVER로 바꿀 수 있음)
+        buildConfigField 'String', 'SERVER_URL', "\"${System.getenv('DRIVELOG_SERVER') ?: 'https://drivelog.tail9b6407.ts.net'}\""
     }
 
     buildTypes {

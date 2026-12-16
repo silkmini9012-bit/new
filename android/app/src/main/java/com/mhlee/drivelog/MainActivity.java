@@ -14,7 +14,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-/** 내 PC의 DriveLog 주행 기록 화면을 앱으로 보여 준다. 연결 주소는 PC 설정 화면의 QR로 등록한다. */
+/** DriveLog 주행 기록 앱. 기본은 클라우드 서버(BuildConfig.SERVER_URL), 개인 서버는 QR/링크로 주소를 바꿀 수 있다. */
 public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setUserAgentString(s.getUserAgentString() + " DriveLogApp/1");
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
         web.addJavascriptInterface(new Bridge(), "DL");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
@@ -37,7 +39,8 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 Uri h = Uri.parse(home());
-                if (h.getHost() != null && h.getHost().equals(u.getHost())) return false;
+                // 테슬라 로그인은 외부 브라우저에서 (로그인 후 drivelog://auth 로 돌아옴)
+                if (h.getHost() != null && h.getHost().equals(u.getHost()) && !"/auth/login".equals(u.getPath())) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
@@ -45,8 +48,8 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 if (!req.isForMainFrame()) return;
-                page("<h2>집 PC에 연결할 수 없어요</h2>"
-                        + "<p class='s'>PC와 DriveLog가 켜져 있고 인터넷에 연결돼 있는지 확인하세요.</p>"
+                page("<h2>서버에 연결할 수 없어요</h2>"
+                        + "<p class='s'>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>"
                         + "<button onclick=\"location.href='" + home() + "'\">다시 시도</button>"
                         + "<button class='g' onclick='DL.reset()'>연결 주소 바꾸기</button>");
             }
@@ -69,6 +72,11 @@ public class MainActivity extends Activity {
     private boolean handle(Intent intent) {
         Uri data = intent != null ? intent.getData() : null;
         if (data == null || !"drivelog".equals(data.getScheme())) return false;
+        if ("auth".equals(data.getHost())) {           // 테슬라 로그인 완료 → 세션을 WebView 쿠키로
+            String sess = data.getQueryParameter("s");
+            if (sess != null && !home().isEmpty()) web.loadUrl(home().replaceAll("/+$", "") + "/auth/session?s=" + Uri.encode(sess));
+            return true;
+        }
         String u = data.getQueryParameter("u");
         if (u == null || !u.startsWith("https://")) return false;
         prefs.edit().putString("url", u).apply();
@@ -76,7 +84,7 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private String home() { return prefs.getString("url", ""); }
+    private String home() { return prefs.getString("url", BuildConfig.SERVER_URL); }
 
     private void page(String body) {
         String html = "<html><head><meta name='viewport' content='width=device-width'><style>"

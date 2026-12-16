@@ -99,6 +99,19 @@ jobs:
           git checkout --orphan "ci-logs-${{ github.job }}"; git rm -rf --cached . > /dev/null; cp /tmp/ci.log ci.log
           git add -f ci.log; git commit -qm "build log"; git push -f origin "HEAD:ci-logs-${{ github.job }}"
 
+  cloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cloud server tests
+        run: |
+          cd cloud/app && npm install --no-audit --no-fund && npm test
+      - name: Cloud docker image builds
+        run: cd cloud && cp .env.example .env && docker compose build app
+
   android:
     runs-on: ubuntu-latest
     steps:

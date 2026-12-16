@@ -1,0 +1,9 @@
+{
+  "name": "drivelog-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DriveLog 클라우드 서버 (여러 사용자용 테슬라 주행 기록·알림)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js", "test": "node test/cloud.test.js" },
+  "dependencies": { "mqtt": "^5.10.1" }
+}

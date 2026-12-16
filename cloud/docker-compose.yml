@@ -1,0 +1,51 @@
+name: drivelog
+# 클라우드 VM용. 인터넷 통로(Tailscale Funnel)는 VM에 직접 설치된 tailscale이 담당:
+#   https://<호스트>:443  → 127.0.0.1:8080 (app)     웹/앱 화면, API, 테슬라 로그인, 공개키
+#   tcp  <호스트>:8443   → 127.0.0.1:4443 (telemetry) 차량 데이터 수신
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    restart: unless-stopped
+
+  telemetry:
+    image: tesla/fleet-telemetry:v0.10.0
+    command: ["/fleet-telemetry", "-config", "/etc/fleet-telemetry/config.json"]
+    user: "0:0"
+    ports:
+      - "127.0.0.1:4443:4443"
+    volumes:
+      - ./data/telemetry:/etc/fleet-telemetry:ro
+    depends_on: [mosquitto, app]
+    restart: unless-stopped
+
+  # 테슬라 공식 서명 프록시 (차량에 스트리밍 설정을 보낼 때 앱 키로 서명). 외부 노출 없음
+  proxy:
+    image: tesla/vehicle-command:latest
+    user: "0:0"
+    volumes:
+      - ./data/keys:/config:ro
+    environment:
+      - TESLA_HTTP_PROXY_TLS_CERT=/config/tls-cert.pem
+      - TESLA_HTTP_PROXY_TLS_KEY=/config/tls-key.pem
+      - TESLA_HTTP_PROXY_HOST=0.0.0.0
+      - TESLA_HTTP_PROXY_PORT=4443
+      - TESLA_HTTP_PROXY_TIMEOUT=30s
+      - TESLA_KEY_FILE=/config/private-key.pem
+    depends_on: [app]
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    env_file: .env
+    environment:
+      - DATA_DIR=/data
+      - MQTT_URL=mqtt://mosquitto:1883
+      - PROXY_HOST=proxy
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    depends_on: [mosquitto]
+    restart: unless-stopped

@@ -23,6 +23,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="drivelog" android:host="connect" />
+                <!-- 테슬라 로그인 완료 후 돌아오기 -->
+                <data android:scheme="drivelog" android:host="auth" />
             </intent-filter>
         </activity>
     </application>
