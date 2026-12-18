@@ -34,7 +34,7 @@ import android.widget.Toast;
 import org.osmdroid.config.Configuration;
 import org.osmdroid.config.IConfigurationProvider;
 import org.osmdroid.events.MapEventsReceiver;
-import org.osmdroid.tileprovider.tilesource.XYTileSource;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.CustomZoomButtonsController;
 import org.osmdroid.views.MapView;
@@ -117,6 +117,10 @@ public class MainActivity extends Activity {
         Button go = new Button(this);
         go.setText("🔍");
         go.setOnClickListener(v -> search(searchBox.getText().toString()));
+        go.setOnLongClickListener(v -> {
+            askKakaoKey(null);
+            return true;
+        });
         searchBox.setOnEditorActionListener((v, id, e) -> {
             search(searchBox.getText().toString());
             return true;
@@ -124,17 +128,11 @@ public class MainActivity extends Activity {
         top.addView(go, new LinearLayout.LayoutParams(dp(56), -2));
         root.addView(top);
 
-        // 지도: CARTO Voyager 고해상도(@2x) 타일 → 글씨가 또렷하고 읽기 좋은 크기
+        // 지도
         map = new MapView(this);
-        map.setTileSource(new XYTileSource("CartoVoyager2x", 0, 20, 512, "@2x.png",
-                new String[]{
-                        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-                        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-                        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
-                        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"},
-                "© OpenStreetMap contributors © CARTO"));
+        // OpenStreetMap 기본 타일 (키 불필요). 화면 밀도에 맞춰 키워 글씨를 읽기 좋게
+        map.setTileSource(TileSourceFactory.MAPNIK);
         map.setTilesScaledToDpi(true);
-        map.setTilesScaleFactor(0.5f); // 512px 타일을 256dp로 그림
         map.setMultiTouchControls(true);
         map.getZoomController().setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT);
         map.getOverlays().add(new CopyrightOverlay(this));
@@ -265,9 +263,24 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "검색 중…", Toast.LENGTH_SHORT).show();
         final double cLat = map.getMapCenter().getLatitude();
         final double cLng = map.getMapCenter().getLongitude();
+        final String key = sp.getString("kakao_key", "");
+        if (key.isEmpty() && !sp.getBoolean("kakao_skip", false)) {
+            askKakaoKey(query);
+            return;
+        }
         new Thread(() -> {
             List<Place> res = new ArrayList<>();
-            try { res = nominatim(query, cLat, cLng); } catch (Exception ignored) {}
+            String err = null;
+            if (!key.isEmpty()) {
+                try {
+                    res = kakao(key, query, cLat, cLng);
+                } catch (KakaoError e) {
+                    err = e.getMessage();
+                } catch (Exception ignored) {}
+            }
+            final String kakaoErr = err;
+            if (kakaoErr != null) runOnUiThread(() -> Toast.makeText(this, kakaoErr, Toast.LENGTH_LONG).show());
+            if (res.isEmpty()) try { res = nominatim(query, cLat, cLng); } catch (Exception ignored) {}
             if (res.isEmpty()) {
                 try { res = photon(query, cLat, cLng); } catch (Exception ignored) {}
             }
@@ -277,20 +290,130 @@ public class MainActivity extends Activity {
     }
 
     private static String httpGet(String url) throws IOException {
+        return httpGet(url, null);
+    }
+
+    static class HttpError extends IOException {
+        final int code;
+        final String body;
+
+        HttpError(int code, String body) {
+            super("HTTP " + code);
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    static class KakaoError extends Exception {
+        KakaoError(String m) {
+            super(m);
+        }
+    }
+
+    private static String readAll(InputStream in) throws IOException {
+        if (in == null) return "";
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    private static String httpGet(String url, String auth) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(10000);
         c.setRequestProperty("User-Agent", "FlyMove/1.0 (personal Android app)");
         c.setRequestProperty("Accept-Language", "ko,en");
-        try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-            return bo.toString("UTF-8");
+        if (auth != null) c.setRequestProperty("Authorization", auth);
+        try {
+            int code = c.getResponseCode();
+            if (code >= 400) throw new HttpError(code, readAll(c.getErrorStream()));
+            return readAll(c.getInputStream());
         } finally {
             c.disconnect();
         }
+    }
+
+    // ---------- 카카오 로컬 API ----------
+
+    private static List<Place> kakao(String key, String q, double lat, double lng) throws Exception {
+        String auth = "KakaoAK " + key;
+        String enc = URLEncoder.encode(q, "UTF-8");
+        List<Place> out = new ArrayList<>();
+        try {
+            // 1) 키워드(가게·장소) 검색: 지금 보는 지도 중심에 가까운 결과를 함께 고려
+            JSONObject kw = new JSONObject(httpGet("https://dapi.kakao.com/v2/local/search/keyword.json?size=15"
+                    + "&x=" + lng + "&y=" + lat + "&query=" + enc, auth));
+            JSONArray docs = kw.getJSONArray("documents");
+            for (int i = 0; i < docs.length(); i++) {
+                JSONObject d = docs.getJSONObject(i);
+                Place p = new Place();
+                p.name = d.optString("place_name");
+                String road = d.optString("road_address_name", "");
+                p.addr = road.isEmpty() ? d.optString("address_name", "") : road;
+                String cat = d.optString("category_group_name", "");
+                if (!cat.isEmpty()) p.addr = cat + " · " + p.addr;
+                p.lng = Double.parseDouble(d.getString("x"));
+                p.lat = Double.parseDouble(d.getString("y"));
+                out.add(p);
+            }
+            // 2) 결과가 없으면 주소 검색
+            if (out.isEmpty()) {
+                JSONObject ad = new JSONObject(httpGet(
+                        "https://dapi.kakao.com/v2/local/search/address.json?size=15&query=" + enc, auth));
+                JSONArray a = ad.getJSONArray("documents");
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject d = a.getJSONObject(i);
+                    Place p = new Place();
+                    p.name = d.optString("address_name");
+                    JSONObject road = d.optJSONObject("road_address");
+                    p.addr = road != null ? road.optString("address_name", "") : "";
+                    p.lng = Double.parseDouble(d.getString("x"));
+                    p.lat = Double.parseDouble(d.getString("y"));
+                    out.add(p);
+                }
+            }
+        } catch (HttpError e) {
+            if (e.code == 401) throw new KakaoError("카카오 키가 올바르지 않아요. 🔍 버튼을 길게 눌러 REST API 키를 다시 넣어 주세요.");
+            if (e.code == 403) {
+                throw new KakaoError("카카오 개발자 콘솔 → 내 애플리케이션 → 제품 설정 → 카카오맵에서 ‘사용 설정’을 켜 주세요."
+                        + " (지금은 OpenStreetMap으로 검색합니다)");
+            }
+            if (e.code == 429) throw new KakaoError("카카오 검색 하루 한도를 넘었어요. OpenStreetMap으로 검색합니다.");
+            throw e;
+        }
+        return out;
+    }
+
+    private void askKakaoKey(final String thenSearch) {
+        final EditText in = new EditText(this);
+        in.setSingleLine(true);
+        in.setHint("REST API 키 (32자리)");
+        in.setText(sp.getString("kakao_key", ""));
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        box.addView(in, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this)
+                .setTitle("카카오 검색 키")
+                .setMessage("가게·장소까지 잘 찾으려면 카카오 REST API 키가 필요해요.\n\n"
+                        + "1) developers.kakao.com 로그인 → 내 애플리케이션 → 애플리케이션 추가\n"
+                        + "2) 앱 키 → ‘REST API 키’ 복사\n"
+                        + "3) 제품 설정 → 카카오맵 → 사용 설정 ON\n\n"
+                        + "키는 이 휴대폰에만 저장돼요. 나중에 바꾸려면 🔍 버튼을 길게 누르세요.")
+                .setView(box)
+                .setPositiveButton("저장", (d, w) -> {
+                    sp.edit().putString("kakao_key", in.getText().toString().trim())
+                            .putBoolean("kakao_skip", false).apply();
+                    if (thenSearch != null) search(thenSearch);
+                })
+                .setNeutralButton("키 없이 검색", (d, w) -> {
+                    sp.edit().putBoolean("kakao_skip", true).apply();
+                    if (thenSearch != null) search(thenSearch);
+                })
+                .setNegativeButton("취소", null)
+                .show();
     }
 
     private static List<Place> nominatim(String q, double lat, double lng) throws Exception {
@@ -356,7 +479,7 @@ public class MainActivity extends Activity {
     private void showResults(final List<Place> res) {
         if (isFinishing()) return;
         if (res.isEmpty()) {
-            Toast.makeText(this, "검색 결과가 없어요. 동네 이름이나 역 이름을 함께 넣어 보세요.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "검색 결과가 없어요. 지역 이름을 함께 넣어 보세요. (예: 강남 스타벅스)", Toast.LENGTH_LONG).show();
             return;
         }
         if (res.size() == 1) {
