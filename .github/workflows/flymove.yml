@@ -20,18 +20,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      # 서명 키를 고정해서, 새 버전을 지우지 않고 덮어 설치할 수 있게
+      # 서명 키 고정: 처음 한 번 만들고 캐시에 보관 (덮어 설치·카카오 키 해시 유지)
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: flymove-debug-keystore-v1
+          path: ~/flymove-release.jks
+          key: flymove-signing-v2
+      - name: Prepare signing key
+        shell: bash
+        run: |
+          if [ ! -f ~/flymove-release.jks ]; then
+            keytool -genkeypair -keystore ~/flymove-release.jks -alias flymove -keyalg RSA -keysize 2048 \
+              -validity 36500 -storepass flymove-sign -keypass flymove-sign -dname "CN=FlyMove"
+            echo "NEW signing key created"
+          fi
+          keytool -list -v -keystore ~/flymove-release.jks -storepass flymove-sign | grep -E "SHA1:" | head -1
       - name: Build APK
         shell: bash
         env:
           VERSION_CODE: ${{ github.run_number }}
+          FLYMOVE_KEYSTORE: /home/runner/flymove-release.jks
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee ci.log
+          keytool -list -v -keystore ~/flymove-release.jks -storepass flymove-sign | grep -E "SHA1:" | head -1 > ci.log
+          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee -a ci.log
           cp app/build/outputs/apk/release/app-release.apk FlyMove.apk
       - uses: actions/upload-artifact@v4
         with:
