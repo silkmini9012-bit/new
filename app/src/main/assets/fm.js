@@ -51,13 +51,14 @@
       return true;
     },
     mark: function (re, sel, inDialog) {
-      var old = document.querySelectorAll('.__fmhl');
-      for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
       var e = this.find(re, sel, inDialog ? scope() : document);
       if (!e) return false;
       e = clickable(e);
+      if (e.classList.contains('__fmhl')) return true; // 이미 표시됨: 화면을 다시 움직이지 않음
+      var old = document.querySelectorAll('.__fmhl');
+      for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
       e.classList.add('__fmhl');
-      e.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      e.scrollIntoView({ block: 'center' });
       return true;
     },
     // 라벨 근처 '복사' 버튼 표시 (키가 가려져 있을 때)
@@ -69,10 +70,11 @@
         var b = this.find(btnRe, 'button,a,[role=button],span', p);
         if (b) {
           b = clickable(b);
+          if (b.classList.contains('__fmhl')) return true;
           var old = document.querySelectorAll('.__fmhl');
           for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
           b.classList.add('__fmhl');
-          b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          b.scrollIntoView({ block: 'center' });
           return true;
         }
         p = p.parentElement;
@@ -151,14 +153,15 @@
       return false;
     },
     markSwitch: function () {
-      var old = document.querySelectorAll('.__fmhl');
-      for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
       var e = document.querySelector('[role=switch],input[type=checkbox][role=switch]');
       if (e && !vis(e)) e = e.closest('label') || e.parentElement;
       if (!e) { var off = this.find('^(OFF|ON)$'); e = off && clickable(off); }
       if (!e) return false;
+      if (e.classList.contains('__fmhl')) return true;
+      var old = document.querySelectorAll('.__fmhl');
+      for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
       e.classList.add('__fmhl');
-      e.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      e.scrollIntoView({ block: 'center' });
       return true;
     },
     key: function () {
@@ -172,7 +175,8 @@
         u: location.href,
         k: this.key(),
         t: t.slice(0, 5000),
-        dlg: scope() !== document
+        dlg: scope() !== document,
+        f: !!(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))
       };
     }
   };
@@ -180,9 +184,8 @@
 
   var st = document.createElement('style');
   st.textContent =
-    '.__fmhl{outline:6px solid #ff1744 !important;outline-offset:4px !important;' +
-    'box-shadow:0 0 0 4000px rgba(0,0,0,.45) !important;position:relative;z-index:99999 !important;' +
-    'animation:__fmp .9s infinite !important;border-radius:6px}' +
-    '@keyframes __fmp{50%{outline-color:#ffea00}}';
+    '.__fmhl{outline:5px solid #ff1744 !important;outline-offset:3px !important;' +
+    'animation:__fmp .9s infinite !important}' +
+    '@keyframes __fmp{50%{outline-color:#ffc400}}';
   (document.head || document.documentElement).appendChild(st);
 })();

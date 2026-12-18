@@ -56,7 +56,11 @@ public class KakaoSetupActivity extends Activity {
     private static final int K_UNKNOWN = 0, K_OK = 1, K_NEED_MAP = 2, K_BAD = 3;
 
     private WebView web;
-    private TextView stepView, msgView;
+    private TextView stepView, msgView, showChip;
+    private Button moreBtn;
+    private LinearLayout card;
+    private boolean expanded, hidden, typing;
+    private String shortMsg = "", longMsg = "";
     private SharedPreferences sp;
     private final Handler h = new Handler(Looper.getMainLooper());
     private String helperJs = "";
@@ -81,7 +85,7 @@ public class KakaoSetupActivity extends Activity {
         key = sp.getString("kakao_key", "");
         helperJs = readAsset("fm.js");
         setContentView(buildUi());
-        say("시작", "잠시만 기다려 주세요…\n카카오 화면을 여는 중이에요.");
+        say("준비 중", "카카오 화면을 여는 중이에요. 잠시만요…");
         if (!key.isEmpty()) testKey(true);
         web.loadUrl(START);
         h.postDelayed(poll, 2500);
@@ -93,48 +97,95 @@ public class KakaoSetupActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout card = new LinearLayout(this);
+        // 안내 칸: 기본은 2~3줄만. [자세히]로 펼치고, [숨기기]로 완전히 접을 수 있음
+        card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(14), dp(18), dp(10));
+        card.setPadding(dp(14), dp(8), dp(10), dp(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFFFFF59D);
         card.setBackground(bg);
 
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         stepView = new TextView(this);
-        stepView.setTextSize(17);
+        stepView.setTextSize(15);
         stepView.setTypeface(Typeface.DEFAULT_BOLD);
         stepView.setTextColor(0xFF6D4C41);
-        card.addView(stepView);
+        head.addView(stepView, new LinearLayout.LayoutParams(0, -2, 1));
+        moreBtn = smallBtn("자세히 ▼");
+        moreBtn.setOnClickListener(v -> {
+            expanded = !expanded;
+            render();
+        });
+        head.addView(moreBtn);
+        Button hide = smallBtn("숨기기");
+        hide.setOnClickListener(v -> {
+            hidden = true;
+            render();
+        });
+        head.addView(hide);
+        card.addView(head);
 
         msgView = new TextView(this);
-        msgView.setTextSize(21);
+        msgView.setTextSize(19);
         msgView.setTextColor(0xFF000000);
-        msgView.setLineSpacing(0, 1.15f);
-        msgView.setPadding(0, dp(6), 0, dp(8));
+        msgView.setLineSpacing(0, 1.1f);
+        msgView.setPadding(0, dp(2), 0, dp(2));
         card.addView(msgView);
 
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.END);
-        Button reload = new Button(this);
-        reload.setText("↻ 처음부터 다시");
-        reload.setTextSize(16);
+        Button reload = smallBtn("↻ 처음부터 다시");
         reload.setOnClickListener(v -> {
             tries.clear();
             web.loadUrl(START);
         });
-        Button quit = new Button(this);
-        quit.setText("✕ 그만하기");
-        quit.setTextSize(16);
+        Button quit = smallBtn("✕ 그만하기");
         quit.setOnClickListener(v -> finish());
         row.addView(reload);
         row.addView(quit);
+        row.setTag("more");
         card.addView(row);
         root.addView(card);
+
+        // 숨겼을 때 보이는 작은 띠
+        showChip = new TextView(this);
+        showChip.setText("💬 안내 다시 보기 (여기를 누르세요)");
+        showChip.setTextSize(16);
+        showChip.setTextColor(0xFF000000);
+        showChip.setBackgroundColor(0xFFFFF59D);
+        showChip.setPadding(dp(14), dp(8), dp(14), dp(8));
+        showChip.setOnClickListener(v -> {
+            hidden = false;
+            render();
+        });
+        root.addView(showChip);
 
         web = new WebView(this);
         setupWeb();
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        render();
         return root;
+    }
+
+    private Button smallBtn(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        return b;
+    }
+
+    private void render() {
+        card.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        showChip.setVisibility(hidden ? View.VISIBLE : View.GONE);
+        moreBtn.setText(expanded ? "접기 ▲" : "자세히 ▼");
+        String m = expanded && !longMsg.isEmpty() ? longMsg : shortMsg;
+        if (!m.contentEquals(msgView.getText())) msgView.setText(m);
+        card.findViewWithTag("more").setVisibility(expanded ? View.VISIBLE : View.GONE);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -184,11 +235,28 @@ public class KakaoSetupActivity extends Activity {
     }
 
     private void say(String step, String msg) {
-        stepView.setText(step);
-        if (!msg.contentEquals(msgView.getText())) msgView.setText(msg);
+        // 첫 줄(빈 줄 전)은 짧은 안내, 전체는 [자세히]에서
+        // 짧은 안내: 사용자가 눌러야 할 게 있으면 그 문단, 없으면 첫 문단
+        String[] parts = msg.split("\n\n");
+        String pick = parts[0];
+        for (String p : parts) if (p.contains("눌러") || p.contains("누르")) pick = p;
+        say(step, pick, msg);
+    }
+
+    private void say(String step, String shortText, String longText) {
+        if (!step.contentEquals(stepView.getText())) {
+            stepView.setText(step);
+            if (hidden) { // 단계가 바뀌면 안내를 다시 보여 줌
+                hidden = false;
+            }
+        }
+        shortMsg = shortText;
+        longMsg = longText;
+        render();
     }
 
     private void js(String code) {
+        if (typing) return; // 사용자가 글자를 쓰는 중에는 화면을 건드리지 않음
         web.evaluateJavascript(helperJs + ";try{" + code + "}catch(e){}", null);
     }
 
@@ -197,10 +265,14 @@ public class KakaoSetupActivity extends Activity {
      * 그래도 안 넘어가면 빨간 테두리만 표시(markJs)해서 사용자가 누르게 한다.
      */
     private void auto(String name, String clickJs, String markJs) {
+        auto(name, clickJs, markJs, 3);
+    }
+
+    private void auto(String name, String clickJs, String markJs, int max) {
         long now = SystemClock.elapsedRealtime();
         Long last = lastTry.get(name);
         int n = tries.containsKey(name) ? tries.get(name) : 0;
-        if (n < 3 && (last == null || now - last > 3500)) {
+        if (n < max && (last == null || now - last > 3500)) {
             tries.put(name, n + 1);
             lastTry.put(name, now);
             js(clickJs);
@@ -236,6 +308,7 @@ public class KakaoSetupActivity extends Activity {
         String t = s.optString("t", "");
         String k = s.optString("k", "");
         boolean dlg = s.optBoolean("dlg");
+        typing = s.optBoolean("f");
 
         if (!k.isEmpty() && !k.equalsIgnoreCase(key)) {
             key = k;
@@ -258,16 +331,16 @@ public class KakaoSetupActivity extends Activity {
             offSiteSince = 0;
             if (t.contains("카카오톡") && (t.contains("인증") || t.contains("확인 요청") || t.contains("알림"))
                     && !t.contains("비밀번호")) {
-                say("1단계 / 4단계  ·  로그인 확인",
+                say("1/4 · 로그인 확인",
                         "휴대폰 위쪽에 온 카카오톡 알림을 눌러 주세요.\n\n"
                                 + "카카오톡이 열리면 [확인] 버튼을 누르고,\n이 화면으로 다시 돌아오세요.\n\n돌아오면 저절로 다음으로 넘어가요.");
             } else {
-                say("1단계 / 4단계  ·  로그인 (이것만 해 주세요!)",
-                        "카카오 계정으로 로그인해 주세요.\n\n"
-                                + "① 아래 첫 번째 칸을 누르고 카카오 아이디(이메일이나 전화번호)를 쓰세요.\n"
+                say("1/4 · 로그인 (이것만 해 주세요)",
+                        "아래에서 카카오 아이디·비밀번호를 쓰고 노란 [로그인]을 누르세요.",
+                        "① 아래 칸을 누르고 카카오 아이디(이메일이나 전화번호)를 쓰세요.\n"
                                 + "② 두 번째 칸에 비밀번호를 쓰세요.\n"
                                 + "③ 노란색 [로그인] 버튼을 누르세요.\n\n"
-                                + "로그인만 하시면 나머지는 앱이 알아서 해요.");
+                                + "로그인 뒤에는 앱이 알아서 진행해요.\n안내 칸이 거슬리면 [숨기기]를 누르세요.");
                 js("__fm.mark('^로그인$','button')");
             }
             return;
@@ -291,36 +364,41 @@ public class KakaoSetupActivity extends Activity {
 
         // ② 처음 한 번: 개발자 가입·약관 동의
         if (!inApp && t.contains("약관") && t.contains("동의") && !t.contains("앱 이름")) {
-            say("2단계 / 4단계  ·  처음 한 번만 하는 가입",
-                    "카카오 개발자 가입 화면이에요.\n\n"
-                            + "동의 칸은 앱이 모두 체크해 두었어요.\n"
+            say("2/4 · 처음 한 번만 하는 가입",
+                    "동의 칸을 확인하고 빨간 테두리 버튼을 눌러 주세요.\n\n"
+                            + "앱이 동의 칸을 체크해 두었어요. 빈 칸이 있으면 직접 눌러 체크해 주세요.\n"
                             + "화면에서 빨갛게 깜빡이는 버튼을 눌러 주세요.\n"
                             + "(보통 [동의하고 계속하기] 또는 [확인]이에요)");
-            js("__fm.checkAll();__fm.mark('^(동의하고 계속하기|동의하고 시작하기|가입하기|가입 완료|시작하기|확인|다음)$','button,a,[role=button]')");
+            auto("terms", "__fm.checkAll()", null, 1);
+            js("__fm.mark('^(동의하고 계속하기|동의하고 시작하기|가입하기|가입 완료|시작하기|확인|다음)$','button,a,[role=button]')");
             return;
         }
 
         // ③ 앱 만들기 입력창
         if (!inApp && t.contains("앱 이름") && (t.contains("저장") || t.contains("추가") || t.contains("생성"))
                 && (dlg || path.contains("new") || path.contains("create") || path.contains("regist"))) {
-            say("2단계 / 4단계  ·  검색용 앱 만들기",
-                    "앱 이름(FlyMove)과 회사 이름(개인)은 앱이 미리 써 두었어요.\n\n"
-                            + "① 아직 비어 있는 칸이나 ‘선택하세요’ 칸이 있으면 눌러서 아무거나 골라 주세요.\n"
-                            + "   (분류는 ‘여행’이나 ‘라이프스타일’ 등 아무거나 괜찮아요)\n"
-                            + "② 빨갛게 깜빡이는 [저장] 버튼을 눌러 주세요.");
-            js("__fm.fill('앱 ?이름','FlyMove');__fm.fill('(회사|사업자)','개인');__fm.pickSelects();__fm.checkAll();"
-                    + "__fm.mark('^(저장|추가|생성|만들기|확인)$','button,[role=button]',true)");
+            say("2/4 · 검색용 앱 만들기",
+                    "빈 칸을 채우고 빨간 테두리 [저장]을 눌러 주세요.",
+                    "앱이 아래처럼 써 두었어요. 틀리거나 빈 칸이 있으면 직접 고쳐 주세요.\n"
+                            + "• 앱 이름: FlyMove\n"
+                            + "• 회사명(사업자명): 개인\n"
+                            + "• 카테고리: 눌러서 아무거나 (예: 여행)\n"
+                            + "• 맨 아래 동의 칸: 체크 ✔\n\n"
+                            + "다 됐으면 빨갛게 깜빡이는 [저장]을 눌러 주세요.\n"
+                            + "‘필수 항목’ 오류가 뜨면 빨간 글씨가 있는 칸을 채우면 돼요.");
+            auto("formfill", "__fm.fill('앱 ?이름','FlyMove');__fm.fill('(회사|사업자)','개인');__fm.pickSelects();__fm.checkAll()", null, 1);
+            js("__fm.mark('^(저장|추가|생성|만들기)$','button,[role=button]',true)");
             return;
         }
 
         // ④ 앱 목록
         if (!inApp && path.startsWith("/console")) {
             if (t.contains("FlyMove")) {
-                say("2단계 / 4단계  ·  앱 열기", "만들어 둔 ‘FlyMove’ 앱을 여는 중이에요…\n\n"
+                say("2/4 · 앱 열기", "만들어 둔 ‘FlyMove’ 앱을 여는 중이에요…\n\n"
                         + (manual("open") ? "빨갛게 깜빡이는 ‘FlyMove’를 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("open", "__fm.click('^FlyMove')", "__fm.mark('^FlyMove')");
             } else {
-                say("2단계 / 4단계  ·  검색용 앱 만들기", "검색에 쓸 ‘앱’을 하나 만드는 중이에요…\n\n"
+                say("2/4 · 검색용 앱 만들기", "검색에 쓸 ‘앱’을 하나 만드는 중이에요…\n\n"
                         + (manual("add") ? "빨갛게 깜빡이는 [앱 추가] 버튼을 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("add", "__fm.click('^[+]? ?(앱|애플리케이션) ?(추가|만들기|생성)','button,a,[role=button],span,div')",
                         "__fm.mark('^[+]? ?(앱|애플리케이션) ?(추가|만들기|생성)','button,a,[role=button],span,div')");
@@ -338,13 +416,13 @@ public class KakaoSetupActivity extends Activity {
         if (key.isEmpty() || keyState == K_BAD) {
             boolean keysVisible = t.contains("REST API") && t.contains("키");
             if (keysVisible) {
-                say("3단계 / 4단계  ·  검색 키 가져오기",
+                say("3/4 · 검색 키 가져오기",
                         "검색 키가 화면에 가려져 있어요.\n\n"
                                 + "빨갛게 깜빡이는 [복사] 버튼을 한 번 눌러 주세요.\n"
                                 + "앱이 복사된 키를 알아서 가져가요.");
                 js("__fm.markNear('REST ?API ?키','(복사|Copy)')");
             } else {
-                say("3단계 / 4단계  ·  검색 키 가져오기", "검색 키(REST API 키)를 찾는 중이에요…\n\n"
+                say("3/4 · 검색 키 가져오기", "검색 키(REST API 키)를 찾는 중이에요…\n\n"
                         + (manual("keys") ? "왼쪽 메뉴에서 빨갛게 깜빡이는 [앱 키]를 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("keys", "__fm.click('^(앱 키|플랫폼 키|키|요약 정보)$','a,li,span,button,[role=menuitem],[role=tab]')",
                         "__fm.mark('^(앱 키|플랫폼 키|키|요약 정보)$','a,li,span,button,[role=menuitem],[role=tab]')");
@@ -355,14 +433,14 @@ public class KakaoSetupActivity extends Activity {
         // 키는 있음 → 카카오맵 사용 설정 ON
         boolean mapPage = t.contains("카카오맵") && (t.contains("사용 설정") || t.contains("활성화")) && t.contains("상태");
         if (!mapPage) {
-            say("4단계 / 4단계  ·  카카오맵 켜기", "마지막 단계예요!\n‘카카오맵’ 설정 화면으로 가는 중이에요…\n\n"
+            say("4/4 · 카카오맵 켜기", "마지막 단계예요!\n‘카카오맵’ 설정 화면으로 가는 중이에요…\n\n"
                     + (manual("mapmenu") ? "왼쪽 메뉴에서 빨갛게 깜빡이는 [카카오맵]을 눌러 주세요." : "잠시만 기다려 주세요."));
             auto("mapmenu", "__fm.click('^카카오맵$','a,li,span,button,[role=menuitem]')",
                     "__fm.mark('^카카오맵$','a,li,span,button,[role=menuitem]')");
             return;
         }
         if (dlg) {
-            say("4단계 / 4단계  ·  카카오맵 켜기", "확인 창이 떴어요.\n\n빨갛게 깜빡이는 [확인] 버튼을 눌러 주세요.");
+            say("4/4 · 카카오맵 켜기", "확인 창이 떴어요.\n\n빨갛게 깜빡이는 [확인] 버튼을 눌러 주세요.");
             auto("mapok", "__fm.click('^(확인|사용|사용하기|활성화|설정|저장|동의)$','button,[role=button]',true)",
                     "__fm.mark('^(확인|사용|사용하기|활성화|설정|저장|동의)$','button,[role=button]',true)");
             return;
@@ -370,10 +448,10 @@ public class KakaoSetupActivity extends Activity {
         if (keyState == K_NEED_MAP || keyState == K_UNKNOWN) {
             boolean looksOn = t.contains("ON") && !t.contains("OFF");
             if (looksOn) {
-                say("4단계 / 4단계  ·  거의 끝났어요!",
+                say("4/4 · 거의 끝났어요!",
                         "카카오맵이 켜졌어요.\n\n카카오 쪽에 반영되기까지 1~2분쯤 걸려요.\n이 화면을 그대로 두고 잠시만 기다려 주세요.\n끝나면 저절로 알려 드려요.");
             } else {
-                say("4단계 / 4단계  ·  카카오맵 켜기",
+                say("4/4 · 카카오맵 켜기",
                         "카카오맵 사용을 켜는 중이에요.\n\n"
                                 + (manual("mapon")
                                 ? "빨갛게 깜빡이는 스위치를 눌러 [ON]으로 바꿔 주세요.\n창이 뜨면 [확인]을 눌러 주세요."
