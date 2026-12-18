@@ -65,6 +65,9 @@ public class KakaoSetupActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private String helperJs = "";
     private String key = "";
+    private String nativeKey = "", hash = "";
+    private boolean platformDone;
+    private LinearLayout copyRow;
     private volatile int keyState = K_UNKNOWN;
     private volatile boolean testing;
     private long lastTest;
@@ -83,6 +86,9 @@ public class KakaoSetupActivity extends Activity {
         super.onCreate(b);
         sp = MockService.prefs(this);
         key = sp.getString("kakao_key", "");
+        nativeKey = sp.getString("kakao_native", "");
+        hash = Pins.keyHash(this);
+        platformDone = !nativeKey.isEmpty() && hash.equals(sp.getString("kakao_native_hash", ""));
         helperJs = readAsset("fm.js");
         setContentView(buildUi());
         say("준비 중", "카카오 화면을 여는 중이에요. 잠시만요…");
@@ -133,6 +139,29 @@ public class KakaoSetupActivity extends Activity {
         msgView.setPadding(0, dp(2), 0, dp(2));
         card.addView(msgView);
 
+        // 지도 등록 단계에서만 보이는 복사 버튼들
+        copyRow = new LinearLayout(this);
+        copyRow.setOrientation(LinearLayout.VERTICAL);
+        Button cp1 = smallBtn("① 패키지명 복사");
+        cp1.setTextSize(16);
+        cp1.setOnClickListener(v -> copy(getPackageName()));
+        Button cp2 = smallBtn("② 키 해시 복사");
+        cp2.setTextSize(16);
+        cp2.setOnClickListener(v -> copy(hash));
+        Button doneBtn = smallBtn("✔ 저장까지 다 했어요");
+        doneBtn.setTextSize(16);
+        doneBtn.setOnClickListener(v -> {
+            platformDone = true;
+            if (keyState == K_OK) finishOk();
+        });
+        LinearLayout cpr = new LinearLayout(this);
+        cpr.addView(cp1, new LinearLayout.LayoutParams(0, -2, 1));
+        cpr.addView(cp2, new LinearLayout.LayoutParams(0, -2, 1));
+        copyRow.addView(cpr);
+        copyRow.addView(doneBtn);
+        copyRow.setVisibility(View.GONE);
+        card.addView(copyRow);
+
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.END);
         Button reload = smallBtn("↻ 처음부터 다시");
@@ -177,6 +206,13 @@ public class KakaoSetupActivity extends Activity {
         b.setMinimumHeight(0);
         b.setPadding(dp(10), dp(4), dp(10), dp(4));
         return b;
+    }
+
+    private void copy(String v) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("FlyMove", v));
+        android.widget.Toast.makeText(this, "복사했어요. 이제 카카오 화면의 칸을 길게 눌러 [붙여넣기] 하세요.",
+                android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void render() {
@@ -252,6 +288,7 @@ public class KakaoSetupActivity extends Activity {
         }
         shortMsg = shortText;
         longMsg = longText;
+        copyRow.setVisibility(step.startsWith("5/5") ? View.VISIBLE : View.GONE);
         render();
     }
 
@@ -310,13 +347,22 @@ public class KakaoSetupActivity extends Activity {
         boolean dlg = s.optBoolean("dlg");
         typing = s.optBoolean("f");
 
+        String nk = s.optString("n", "");
+        if (!nk.isEmpty() && !nk.equalsIgnoreCase(nativeKey)) {
+            nativeKey = nk;
+            sp.edit().putString("kakao_native", nk).apply();
+        }
+        if (!platformDone && !nativeKey.isEmpty() && !hash.isEmpty() && t.contains(hash)
+                && t.contains(getPackageName())) {
+            platformDone = true; // 등록된 키 해시·패키지명이 화면 글자로 보이면 저장 완료
+        }
         if (!k.isEmpty() && !k.equalsIgnoreCase(key)) {
             key = k;
             keyState = K_UNKNOWN;
             testKey(true);
         }
         checkClipboard();
-        if (keyState == K_OK) {
+        if (keyState == K_OK && !nativeKey.isEmpty() && platformDone) {
             finishOk();
             return;
         }
@@ -331,11 +377,11 @@ public class KakaoSetupActivity extends Activity {
             offSiteSince = 0;
             if (t.contains("카카오톡") && (t.contains("인증") || t.contains("확인 요청") || t.contains("알림"))
                     && !t.contains("비밀번호")) {
-                say("1/4 · 로그인 확인",
+                say("1/5 · 로그인 확인",
                         "휴대폰 위쪽에 온 카카오톡 알림을 눌러 주세요.\n\n"
                                 + "카카오톡이 열리면 [확인] 버튼을 누르고,\n이 화면으로 다시 돌아오세요.\n\n돌아오면 저절로 다음으로 넘어가요.");
             } else {
-                say("1/4 · 로그인 (이것만 해 주세요)",
+                say("1/5 · 로그인 (이것만 해 주세요)",
                         "아래에서 카카오 아이디·비밀번호를 쓰고 노란 [로그인]을 누르세요.",
                         "① 아래 칸을 누르고 카카오 아이디(이메일이나 전화번호)를 쓰세요.\n"
                                 + "② 두 번째 칸에 비밀번호를 쓰세요.\n"
@@ -364,7 +410,7 @@ public class KakaoSetupActivity extends Activity {
 
         // ② 처음 한 번: 개발자 가입·약관 동의
         if (!inApp && t.contains("약관") && t.contains("동의") && !t.contains("앱 이름")) {
-            say("2/4 · 처음 한 번만 하는 가입",
+            say("2/5 · 처음 한 번만 하는 가입",
                     "동의 칸을 확인하고 빨간 테두리 버튼을 눌러 주세요.\n\n"
                             + "앱이 동의 칸을 체크해 두었어요. 빈 칸이 있으면 직접 눌러 체크해 주세요.\n"
                             + "화면에서 빨갛게 깜빡이는 버튼을 눌러 주세요.\n"
@@ -377,7 +423,7 @@ public class KakaoSetupActivity extends Activity {
         // ③ 앱 만들기 입력창
         if (!inApp && t.contains("앱 이름") && (t.contains("저장") || t.contains("추가") || t.contains("생성"))
                 && (dlg || path.contains("new") || path.contains("create") || path.contains("regist"))) {
-            say("2/4 · 검색용 앱 만들기",
+            say("2/5 · 검색용 앱 만들기",
                     "빈 칸을 채우고 빨간 테두리 [저장]을 눌러 주세요.",
                     "앱이 아래처럼 써 두었어요. 틀리거나 빈 칸이 있으면 직접 고쳐 주세요.\n"
                             + "• 앱 이름: FlyMove\n"
@@ -394,11 +440,11 @@ public class KakaoSetupActivity extends Activity {
         // ④ 앱 목록
         if (!inApp && path.startsWith("/console")) {
             if (t.contains("FlyMove")) {
-                say("2/4 · 앱 열기", "만들어 둔 ‘FlyMove’ 앱을 여는 중이에요…\n\n"
+                say("2/5 · 앱 열기", "만들어 둔 ‘FlyMove’ 앱을 여는 중이에요…\n\n"
                         + (manual("open") ? "빨갛게 깜빡이는 ‘FlyMove’를 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("open", "__fm.click('^FlyMove')", "__fm.mark('^FlyMove')");
             } else {
-                say("2/4 · 검색용 앱 만들기", "검색에 쓸 ‘앱’을 하나 만드는 중이에요…\n\n"
+                say("2/5 · 검색용 앱 만들기", "검색에 쓸 ‘앱’을 하나 만드는 중이에요…\n\n"
                         + (manual("add") ? "빨갛게 깜빡이는 [앱 추가] 버튼을 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("add", "__fm.click('^[+]? ?(앱|애플리케이션) ?(추가|만들기|생성)','button,a,[role=button],span,div')",
                         "__fm.mark('^[+]? ?(앱|애플리케이션) ?(추가|만들기|생성)','button,a,[role=button],span,div')");
@@ -413,16 +459,18 @@ public class KakaoSetupActivity extends Activity {
         }
 
         // ⑤ 앱 안: 키 → 카카오맵 켜기
-        if (key.isEmpty() || keyState == K_BAD) {
+        if (key.isEmpty() || keyState == K_BAD || nativeKey.isEmpty()) {
             boolean keysVisible = t.contains("REST API") && t.contains("키");
             if (keysVisible) {
-                say("3/4 · 검색 키 가져오기",
+                say("3/5 · 앱 키 가져오기",
                         "검색 키가 화면에 가려져 있어요.\n\n"
                                 + "빨갛게 깜빡이는 [복사] 버튼을 한 번 눌러 주세요.\n"
                                 + "앱이 복사된 키를 알아서 가져가요.");
-                js("__fm.markNear('REST ?API ?키','(복사|Copy)')");
+                js(key.isEmpty() || keyState == K_BAD
+                        ? "__fm.markNear('REST ?API ?키','(복사|Copy)')"
+                        : "__fm.markNear('네이티브 ?앱 ?키','(복사|Copy)')");
             } else {
-                say("3/4 · 검색 키 가져오기", "검색 키(REST API 키)를 찾는 중이에요…\n\n"
+                say("3/5 · 앱 키 가져오기", "앱 키를 찾는 중이에요…\n\n"
                         + (manual("keys") ? "왼쪽 메뉴에서 빨갛게 깜빡이는 [앱 키]를 눌러 주세요." : "잠시만 기다려 주세요."));
                 auto("keys", "__fm.click('^(앱 키|플랫폼 키|키|요약 정보)$','a,li,span,button,[role=menuitem],[role=tab]')",
                         "__fm.mark('^(앱 키|플랫폼 키|키|요약 정보)$','a,li,span,button,[role=menuitem],[role=tab]')");
@@ -430,17 +478,48 @@ public class KakaoSetupActivity extends Activity {
             return;
         }
 
+        // 검색 키 확인됨 → 지도용 앱 등록 (패키지명 + 키 해시)
+        if (keyState == K_OK) {
+            boolean form = t.contains("패키지") && (t.contains("키 해시") || t.contains("키해시"));
+            String longText = "카카오맵 지도를 이 휴대폰 앱에서 쓰도록 등록하는 단계예요.\n\n"
+                    + "적을 내용 (아래 버튼으로 복사돼요)\n"
+                    + "• 패키지명: " + getPackageName() + "\n"
+                    + "• 키 해시: " + hash + "\n\n"
+                    + "① 빈 칸을 누르고 길게 눌러 [붙여넣기]\n"
+                    + "② 빨간 테두리 [저장]을 누르세요.\n"
+                    + "다 했으면 [✔ 저장까지 다 했어요]를 누르세요.";
+            if (form) {
+                say("5/5 · 지도 등록 (마지막!)",
+                        "앱이 칸을 채웠어요. 빨간 테두리 [저장]을 눌러 주세요.", longText);
+                auto("platfill", "__fm.fill('패키지','" + getPackageName() + "');__fm.fill('키 ?해시','" + hash + "')", null, 1);
+                js("__fm.mark('^(저장|등록|추가|확인)$','button,[role=button]',true)");
+            } else if (!manual("plat1")) {
+                say("5/5 · 지도 등록 (마지막!)", "지도 등록 화면으로 가는 중이에요… 잠시만요.", longText);
+                auto("plat1", "__fm.click('^(플랫폼 키|플랫폼)$','a,li,span,button,[role=menuitem],[role=tab]')",
+                        "__fm.mark('^(플랫폼 키|플랫폼)$','a,li,span,button,[role=menuitem],[role=tab]')");
+            } else if (!manual("plat2")) {
+                say("5/5 · 지도 등록 (마지막!)", "안드로이드 등록 칸을 여는 중이에요… 잠시만요.", longText);
+                auto("plat2", "__fm.click('(Android|안드로이드).{0,12}(등록|추가|정보)|^(Android|안드로이드)$','button,a,[role=button],span,div,li')",
+                        "__fm.mark('(Android|안드로이드).{0,12}(등록|추가|정보)|^(Android|안드로이드)$','button,a,[role=button],span,div,li')");
+            } else {
+                say("5/5 · 지도 등록 (마지막!)",
+                        "왼쪽 메뉴 [플랫폼 키] → 네이티브 앱 키 → [Android] 칸을 눌러 주세요.", longText);
+                js("__fm.mark('(Android|안드로이드)','button,a,[role=button],span,li')");
+            }
+            return;
+        }
+
         // 키는 있음 → 카카오맵 사용 설정 ON
         boolean mapPage = t.contains("카카오맵") && (t.contains("사용 설정") || t.contains("활성화")) && t.contains("상태");
         if (!mapPage) {
-            say("4/4 · 카카오맵 켜기", "마지막 단계예요!\n‘카카오맵’ 설정 화면으로 가는 중이에요…\n\n"
+            say("4/5 · 카카오맵 켜기", "마지막 단계예요!\n‘카카오맵’ 설정 화면으로 가는 중이에요…\n\n"
                     + (manual("mapmenu") ? "왼쪽 메뉴에서 빨갛게 깜빡이는 [카카오맵]을 눌러 주세요." : "잠시만 기다려 주세요."));
             auto("mapmenu", "__fm.click('^카카오맵$','a,li,span,button,[role=menuitem]')",
                     "__fm.mark('^카카오맵$','a,li,span,button,[role=menuitem]')");
             return;
         }
         if (dlg) {
-            say("4/4 · 카카오맵 켜기", "확인 창이 떴어요.\n\n빨갛게 깜빡이는 [확인] 버튼을 눌러 주세요.");
+            say("4/5 · 카카오맵 켜기", "확인 창이 떴어요.\n\n빨갛게 깜빡이는 [확인] 버튼을 눌러 주세요.");
             auto("mapok", "__fm.click('^(확인|사용|사용하기|활성화|설정|저장|동의)$','button,[role=button]',true)",
                     "__fm.mark('^(확인|사용|사용하기|활성화|설정|저장|동의)$','button,[role=button]',true)");
             return;
@@ -448,10 +527,10 @@ public class KakaoSetupActivity extends Activity {
         if (keyState == K_NEED_MAP || keyState == K_UNKNOWN) {
             boolean looksOn = t.contains("ON") && !t.contains("OFF");
             if (looksOn) {
-                say("4/4 · 거의 끝났어요!",
+                say("4/5 · 거의 끝났어요!",
                         "카카오맵이 켜졌어요.\n\n카카오 쪽에 반영되기까지 1~2분쯤 걸려요.\n이 화면을 그대로 두고 잠시만 기다려 주세요.\n끝나면 저절로 알려 드려요.");
             } else {
-                say("4/4 · 카카오맵 켜기",
+                say("4/5 · 카카오맵 켜기",
                         "카카오맵 사용을 켜는 중이에요.\n\n"
                                 + (manual("mapon")
                                 ? "빨갛게 깜빡이는 스위치를 눌러 [ON]으로 바꿔 주세요.\n창이 뜨면 [확인]을 눌러 주세요."
@@ -472,7 +551,12 @@ public class KakaoSetupActivity extends Activity {
             CharSequence cs = cd.getItemAt(0).coerceToText(this);
             if (cs == null) return;
             String c = cs.toString().trim();
-            if (HEX32.matcher(c).matches() && !c.equalsIgnoreCase(key)) {
+            if (HEX32.matcher(c).matches() && keyState == K_OK && nativeKey.isEmpty() && !c.equalsIgnoreCase(key)) {
+                nativeKey = c;
+                sp.edit().putString("kakao_native", c).apply();
+                return;
+            }
+            if (HEX32.matcher(c).matches() && !c.equalsIgnoreCase(key) && !c.equalsIgnoreCase(nativeKey)) {
                 key = c;
                 keyState = K_UNKNOWN;
                 testKey(true);
@@ -525,7 +609,7 @@ public class KakaoSetupActivity extends Activity {
                 if (save && keyState != K_BAD && fc > 0) {
                     sp.edit().putString("kakao_key", k).putBoolean("kakao_skip", false).apply();
                 }
-                if (keyState == K_OK) finishOk();
+                if (keyState == K_OK && !nativeKey.isEmpty() && platformDone) finishOk();
             });
         }).start();
     }
@@ -534,9 +618,10 @@ public class KakaoSetupActivity extends Activity {
         if (done) return;
         done = true;
         h.removeCallbacks(poll);
-        sp.edit().putString("kakao_key", key).putBoolean("kakao_skip", false).apply();
+        sp.edit().putString("kakao_key", key).putBoolean("kakao_skip", false)
+                .putString("kakao_native", nativeKey).putString("kakao_native_hash", hash).apply();
         TextView tv = new TextView(this);
-        tv.setText("✅ 연결이 끝났어요!\n\n이제 지도 위 검색창에 장소 이름을 쓰고\n🔍 버튼을 누르면 돼요.\n\n(예: 강동구청, 스타벅스 천호)");
+        tv.setText("✅ 연결이 끝났어요!\n\n이제 지도가 카카오맵으로 바뀌고,\n검색창에 장소 이름을 쓰고 🔍를 누르면 돼요.\n\n(예: 강동구청, 스타벅스 천호)");
         tv.setTextSize(22);
         tv.setTextColor(0xFF000000);
         tv.setPadding(dp(24), dp(24), dp(24), dp(8));

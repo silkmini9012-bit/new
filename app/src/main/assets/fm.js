@@ -169,12 +169,18 @@
       var m = t.match(/REST ?API ?키[^0-9a-f]{0,80}([0-9a-f]{32})/i);
       return m ? m[1] : '';
     },
+    nativeKey: function () {
+      var t = document.body ? document.body.innerText : '';
+      var m = t.match(/네이티브 ?앱 ?키[^0-9a-f]{0,80}([0-9a-f]{32})/i);
+      return m ? m[1] : '';
+    },
     state: function () {
       var t = document.body ? document.body.innerText : '';
       return {
         u: location.href,
         k: this.key(),
-        t: t.slice(0, 5000),
+        n: this.nativeKey(),
+        t: t.slice(0, 20000),
         dlg: scope() !== document,
         f: !!(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))
       };
