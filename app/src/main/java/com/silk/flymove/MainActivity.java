@@ -33,14 +33,6 @@ import android.widget.Toast;
 
 import org.osmdroid.config.Configuration;
 import org.osmdroid.config.IConfigurationProvider;
-import org.osmdroid.events.MapEventsReceiver;
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
-import org.osmdroid.util.GeoPoint;
-import org.osmdroid.views.CustomZoomButtonsController;
-import org.osmdroid.views.MapView;
-import org.osmdroid.views.overlay.CopyrightOverlay;
-import org.osmdroid.views.overlay.MapEventsOverlay;
-import org.osmdroid.views.overlay.Marker;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -58,9 +50,11 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private MapView map;
-    private Marker target, current;
-    private GeoPoint picked;
+    private MapPane map;
+    private android.widget.FrameLayout mapHolder;
+    private TextView mapBadge;
+    private double[] picked; // {위도, 경도}
+    private boolean usingKakao;
     private TextView status;
     private EditText searchBox;
     private SharedPreferences sp;
@@ -96,6 +90,11 @@ public class MainActivity extends Activity {
 
         setContentView(buildUi());
         askBasicPermissions();
+        // 카카오 검색은 연결됐는데 지도는 아직이면 한 번 권하기
+        if (!usingKakao && !sp.getBoolean("map_offer_shown", false)) {
+            sp.edit().putBoolean("map_offer_shown", true).apply();
+            h.postDelayed(() -> offerKakaoSetup(null), 600);
+        }
     }
 
     // ---------- 화면 ----------
@@ -128,43 +127,17 @@ public class MainActivity extends Activity {
         top.addView(go, new LinearLayout.LayoutParams(dp(56), -2));
         root.addView(top);
 
-        // 지도
-        map = new MapView(this);
-        // OpenStreetMap 기본 타일 (키 불필요). 화면 밀도에 맞춰 키워 글씨를 읽기 좋게
-        map.setTileSource(TileSourceFactory.MAPNIK);
-        map.setTilesScaledToDpi(true);
-        map.setMultiTouchControls(true);
-        map.getZoomController().setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT);
-        map.getOverlays().add(new CopyrightOverlay(this));
-        map.getController().setZoom(17.0);
-        GeoPoint start = new GeoPoint(MockService.lat, MockService.lng);
-        map.getController().setCenter(start);
-
-        current = new Marker(map);
-        current.setIcon(new BitmapDrawable(getResources(), dot()));
-        current.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER);
-        current.setInfoWindow(null);
-        current.setPosition(start);
-
-        target = new Marker(map);
-        target.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
-        target.setTitle("목표 지점");
-
-        map.getOverlays().add(new MapEventsOverlay(new MapEventsReceiver() {
-            @Override
-            public boolean singleTapConfirmedHelper(GeoPoint p) {
-                pick(p);
-                return true;
-            }
-
-            @Override
-            public boolean longPressHelper(GeoPoint p) {
-                pick(p);
-                return true;
-            }
-        }));
-        map.getOverlays().add(current);
-        root.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
+        // 지도: 카카오맵(연결돼 있으면) 또는 OpenStreetMap
+        mapHolder = new android.widget.FrameLayout(this);
+        mapBadge = new TextView(this);
+        mapBadge.setTextSize(14);
+        mapBadge.setTextColor(0xFF000000);
+        mapBadge.setBackgroundColor(0xEEFFF59D);
+        mapBadge.setPadding(dp(12), dp(8), dp(12), dp(8));
+        mapBadge.setText("🗺 카카오맵으로 바꾸려면 여기를 누르세요");
+        mapBadge.setOnClickListener(v -> offerKakaoSetup(null));
+        root.addView(mapHolder, new LinearLayout.LayoutParams(-1, 0, 1));
+        buildMap();
 
         // 상태
         status = new TextView(this);
@@ -222,26 +195,58 @@ public class MainActivity extends Activity {
         return root;
     }
 
-    private Bitmap dot() {
-        int s = dp(22);
-        Bitmap bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bm);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xFFFFFFFF);
-        c.drawCircle(s / 2f, s / 2f, s / 2f, p);
-        p.setColor(0xFF1E88E5);
-        c.drawCircle(s / 2f, s / 2f, s / 2f - dp(3), p);
-        return bm;
+    private void buildMap() {
+        if (map != null) {
+            map.onPause();
+            map.onDestroy();
+        }
+        mapHolder.removeAllViews();
+        double[] c = {MockService.lat, MockService.lng};
+        String nk = sp.getString("kakao_native", "");
+        boolean hashOk = Pins.keyHash(this).equals(sp.getString("kakao_native_hash", ""));
+        usingKakao = false;
+        if (!nk.isEmpty() && hashOk) {
+            try {
+                com.kakao.vectormap.KakaoMapSdk.init(getApplicationContext(), nk);
+                map = new KakaoPane(this, c[0], c[1], why -> kakaoFailed(why));
+                usingKakao = true;
+            } catch (Throwable e) {
+                map = null;
+            }
+        }
+        if (map == null || !usingKakao) map = new OsmPane(this, c[0], c[1]);
+        map.setTapListener(this::pick);
+        mapHolder.addView(map.view(), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        if (!usingKakao) {
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(-2, -2,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(8);
+            mapHolder.addView(mapBadge, lp);
+        }
+        if (picked != null) map.setTarget(picked[0], picked[1]);
+        map.onResume();
     }
 
-    private void pick(GeoPoint p) {
-        picked = p;
-        target.setPosition(p);
-        target.setTitle("목표 지점");
-        target.closeInfoWindow();
-        target.setSnippet(fmt(p.getLatitude(), p.getLongitude()));
-        if (!map.getOverlays().contains(target)) map.getOverlays().add(target);
-        map.invalidate();
+    private void kakaoFailed(String why) {
+        if (!usingKakao || isFinishing()) return;
+        usingKakao = false;
+        sp.edit().putString("kakao_native_hash", "").apply(); // 다시 등록하도록
+        map.onPause();
+        map.onDestroy();
+        map = null;
+        buildMap();
+        new AlertDialog.Builder(this)
+                .setTitle("카카오맵 연결이 안 됐어요")
+                .setMessage("카카오 쪽에 이 앱 등록이 아직 안 됐거나 바뀌었어요.\n\n"
+                        + "[다시 연결하기]를 누르면 앱이 안내해 드려요.\n그동안은 기본 지도를 보여 드릴게요.")
+                .setPositiveButton("다시 연결하기", (d, w) -> offerKakaoSetup(null))
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
+    private void pick(double lat, double lng) {
+        picked = new double[]{lat, lng};
+        map.setTarget(lat, lng);
     }
 
     // ---------- 장소 검색 (OpenStreetMap Nominatim → 없으면 Photon) ----------
@@ -262,8 +267,8 @@ public class MainActivity extends Activity {
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
         Toast.makeText(this, "검색 중…", Toast.LENGTH_SHORT).show();
-        final double cLat = map.getMapCenter().getLatitude();
-        final double cLng = map.getMapCenter().getLongitude();
+        final double cLat = map.center()[0];
+        final double cLng = map.center()[1];
         final String key = sp.getString("kakao_key", "");
         if (key.isEmpty() && !sp.getBoolean("kakao_skip", false)) {
             offerKakaoSetup(query);
@@ -399,13 +404,13 @@ public class MainActivity extends Activity {
     /** 처음 검색할 때: 큰 글씨로 '자동 연결' 권하기 */
     private void offerKakaoSetup(final String thenSearch) {
         TextView tv = new TextView(this);
-        tv.setText("가게·장소를 정확히 찾으려면\n카카오 검색을 한 번 연결해야 해요.\n\n"
+        tv.setText("카카오맵 지도와 카카오 검색을 쓰려면\n카카오에 한 번 연결해야 해요.\n\n"
                 + "카카오 로그인만 해 주시면\n나머지는 앱이 알아서 해요.\n(3~5분 걸려요)");
         tv.setTextSize(20);
         tv.setTextColor(0xFF000000);
         tv.setPadding(dp(24), dp(20), dp(24), dp(4));
         new AlertDialog.Builder(this)
-                .setTitle("카카오 검색 연결")
+                .setTitle("카카오맵 연결")
                 .setView(tv)
                 .setPositiveButton("자동으로 연결하기", (d, w) -> {
                     pendingQuery = thenSearch;
@@ -423,7 +428,8 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_KAKAO && res == RESULT_OK) {
-            Toast.makeText(this, "카카오 검색이 연결됐어요", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "카카오 연결이 끝났어요", Toast.LENGTH_SHORT).show();
+            buildMap();
             if (pendingQuery != null) {
                 String q = pendingQuery;
                 pendingQuery = null;
@@ -573,7 +579,7 @@ public class MainActivity extends Activity {
         root.addView(hint);
 
         // 거리는 지금 보는 지도 가운데 기준
-        final double cLa = map.getMapCenter().getLatitude(), cLo = map.getMapCenter().getLongitude();
+        final double cLa = map.center()[0], cLo = map.center()[1];
 
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         LinearLayout list = new LinearLayout(this);
@@ -682,11 +688,8 @@ public class MainActivity extends Activity {
     }
 
     private void goPlace(Place p) {
-        GeoPoint g = new GeoPoint(p.lat, p.lng);
-        map.getController().setZoom(17.5);
-        map.getController().animateTo(g);
-        pick(g);
-        target.setTitle(p.name);
+        map.moveTo(p.lat, p.lng, 17, true);
+        pick(p.lat, p.lng);
     }
 
     private void jumpTo(String s) {
@@ -695,9 +698,8 @@ public class MainActivity extends Activity {
             double la = Double.parseDouble(parts[0]);
             double lo = Double.parseDouble(parts[1]);
             if (Math.abs(la) > 90 || Math.abs(lo) > 180) throw new IllegalArgumentException();
-            GeoPoint p = new GeoPoint(la, lo);
-            map.getController().animateTo(p);
-            pick(p);
+            map.moveTo(la, lo, 0, true);
+            pick(la, lo);
         } catch (Exception e) {
             Toast.makeText(this, "좌표 형식: 37.5665,126.9780", Toast.LENGTH_SHORT).show();
         }
@@ -708,9 +710,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        GeoPoint now = new GeoPoint(MockService.lat, MockService.lng);
-        current.setPosition(now);
-        map.invalidate();
+        map.setCurrent(MockService.lat, MockService.lng);
         if (MockService.running) {
             String mode = MockService.walking ? "목표로 이동 중" : (MockService.joyShown ? "조이스틱 켜짐" : "제자리");
             status.setText("● 실행 중 · " + mode + "\n" + fmt(MockService.lat, MockService.lng));
@@ -721,9 +721,9 @@ public class MainActivity extends Activity {
 
     // ---------- 동작 ----------
 
-    private GeoPoint targetOrCenter() {
+    private double[] targetOrCenter() {
         if (picked != null) return picked;
-        return new GeoPoint(map.getMapCenter().getLatitude(), map.getMapCenter().getLongitude());
+        return map.center();
     }
 
     private void send(Intent i) {
@@ -733,10 +733,10 @@ public class MainActivity extends Activity {
 
     private void teleport() {
         if (!ready()) return;
-        GeoPoint p = targetOrCenter();
+        double[] p = targetOrCenter();
         send(new Intent(this, MockService.class).setAction(MockService.A_TELEPORT)
-                .putExtra(MockService.X_LAT, p.getLatitude())
-                .putExtra(MockService.X_LNG, p.getLongitude()));
+                .putExtra(MockService.X_LAT, p[0])
+                .putExtra(MockService.X_LNG, p[1]));
     }
 
     private void walk() {
@@ -748,8 +748,8 @@ public class MainActivity extends Activity {
         send(new Intent(this, MockService.class).setAction(MockService.A_WALK)
                 .putExtra(MockService.X_START_LAT, MockService.lat)
                 .putExtra(MockService.X_START_LNG, MockService.lng)
-                .putExtra(MockService.X_LAT, picked.getLatitude())
-                .putExtra(MockService.X_LNG, picked.getLongitude()));
+                .putExtra(MockService.X_LAT, picked[0])
+                .putExtra(MockService.X_LNG, picked[1]));
     }
 
     private void stopMock() {
@@ -848,5 +848,11 @@ public class MainActivity extends Activity {
         h.removeCallbacks(tick);
         map.onPause();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (map != null) map.onDestroy();
+        super.onDestroy();
     }
 }

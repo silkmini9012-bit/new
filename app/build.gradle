@@ -12,6 +12,7 @@ android {
         targetSdk 34
         versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
         versionName "1.0.${System.getenv('VERSION_CODE') ?: '1'}"
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } // 휴대폰용만 넣어 용량 줄임
     }
 
     buildTypes {
@@ -36,4 +37,6 @@ android {
 dependencies {
     // 지도: OpenStreetMap (API 키 불필요)
     implementation 'org.osmdroid:osmdroid-android:6.1.18'
+    // 카카오맵 지도 SDK (v2)
+    implementation 'com.kakao.maps.open:android:2.15.2'
 }
