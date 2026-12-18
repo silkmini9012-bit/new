@@ -34,6 +34,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".KakaoSetupActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="카카오 검색 연결"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".MockService"
             android:exported="false"

@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         go.setText("🔍");
         go.setOnClickListener(v -> search(searchBox.getText().toString()));
         go.setOnLongClickListener(v -> {
-            askKakaoKey(null);
+            offerKakaoSetup(null);
             return true;
         });
         searchBox.setOnEditorActionListener((v, id, e) -> {
@@ -265,7 +265,7 @@ public class MainActivity extends Activity {
         final double cLng = map.getMapCenter().getLongitude();
         final String key = sp.getString("kakao_key", "");
         if (key.isEmpty() && !sp.getBoolean("kakao_skip", false)) {
-            askKakaoKey(query);
+            offerKakaoSetup(query);
             return;
         }
         new Thread(() -> {
@@ -376,15 +376,54 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (HttpError e) {
-            if (e.code == 401) throw new KakaoError("카카오 키가 올바르지 않아요. 🔍 버튼을 길게 눌러 REST API 키를 다시 넣어 주세요.");
+            if (e.code == 401) throw new KakaoError("카카오 연결이 풀렸어요. 🔍 버튼을 길게 누르고 [자동으로 연결하기]를 눌러 주세요.");
             if (e.code == 403) {
-                throw new KakaoError("카카오 개발자 콘솔 → 내 애플리케이션 → 제품 설정 → 카카오맵에서 ‘사용 설정’을 켜 주세요."
-                        + " (지금은 OpenStreetMap으로 검색합니다)");
+                throw new KakaoError("카카오맵 사용이 아직 꺼져 있어요. 🔍 버튼을 길게 누르고 [자동으로 연결하기]를 눌러 주세요."
+                        + " (지금은 간단 검색으로 찾아요)");
             }
             if (e.code == 429) throw new KakaoError("카카오 검색 하루 한도를 넘었어요. OpenStreetMap으로 검색합니다.");
             throw e;
         }
         return out;
+    }
+
+    private String pendingQuery;
+    private static final int REQ_KAKAO = 7;
+
+    /** 처음 검색할 때: 큰 글씨로 '자동 연결' 권하기 */
+    private void offerKakaoSetup(final String thenSearch) {
+        TextView tv = new TextView(this);
+        tv.setText("가게·장소를 정확히 찾으려면\n카카오 검색을 한 번 연결해야 해요.\n\n"
+                + "카카오 로그인만 해 주시면\n나머지는 앱이 알아서 해요.\n(3~5분 걸려요)");
+        tv.setTextSize(20);
+        tv.setTextColor(0xFF000000);
+        tv.setPadding(dp(24), dp(20), dp(24), dp(4));
+        new AlertDialog.Builder(this)
+                .setTitle("카카오 검색 연결")
+                .setView(tv)
+                .setPositiveButton("자동으로 연결하기", (d, w) -> {
+                    pendingQuery = thenSearch;
+                    startActivityForResult(new Intent(this, KakaoSetupActivity.class), REQ_KAKAO);
+                })
+                .setNeutralButton("나중에", (d, w) -> {
+                    sp.edit().putBoolean("kakao_skip", true).apply();
+                    if (thenSearch != null) search(thenSearch);
+                })
+                .setNegativeButton("키 직접 넣기", (d, w) -> askKakaoKey(thenSearch))
+                .show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_KAKAO && res == RESULT_OK) {
+            Toast.makeText(this, "카카오 검색이 연결됐어요", Toast.LENGTH_SHORT).show();
+            if (pendingQuery != null) {
+                String q = pendingQuery;
+                pendingQuery = null;
+                search(q);
+            }
+        }
     }
 
     private void askKakaoKey(final String thenSearch) {
