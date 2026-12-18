@@ -34,7 +34,7 @@ import android.widget.Toast;
 import org.osmdroid.config.Configuration;
 import org.osmdroid.config.IConfigurationProvider;
 import org.osmdroid.events.MapEventsReceiver;
-import org.osmdroid.tileprovider.tilesource.XYZTileSource;
+import org.osmdroid.tileprovider.tilesource.XYTileSource;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.CustomZoomButtonsController;
 import org.osmdroid.views.MapView;
@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
 
         // 지도: CARTO Voyager 고해상도(@2x) 타일 → 글씨가 또렷하고 읽기 좋은 크기
         map = new MapView(this);
-        map.setTileSource(new XYZTileSource("CartoVoyager2x", 0, 20, 512, "@2x.png",
+        map.setTileSource(new XYTileSource("CartoVoyager2x", 0, 20, 512, "@2x.png",
                 new String[]{
                         "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
                         "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
