@@ -21,6 +21,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -33,13 +34,26 @@ import android.widget.Toast;
 import org.osmdroid.config.Configuration;
 import org.osmdroid.config.IConfigurationProvider;
 import org.osmdroid.events.MapEventsReceiver;
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.tileprovider.tilesource.XYZTileSource;
 import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.CustomZoomButtonsController;
 import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.CopyrightOverlay;
 import org.osmdroid.views.overlay.MapEventsOverlay;
 import org.osmdroid.views.overlay.Marker;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -48,6 +62,7 @@ public class MainActivity extends Activity {
     private Marker target, current;
     private GeoPoint picked;
     private TextView status;
+    private EditText searchBox;
     private SharedPreferences sp;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -89,28 +104,40 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        // 좌표 입력줄
+        // 검색줄 (장소·주소 또는 좌표)
         LinearLayout top = new LinearLayout(this);
         top.setPadding(dp(8), dp(6), dp(8), dp(2));
-        final EditText coord = new EditText(this);
-        coord.setHint("위도,경도  예) 37.5665,126.9780");
-        coord.setSingleLine(true);
-        coord.setImeOptions(EditorInfo.IME_ACTION_GO);
-        top.addView(coord, new LinearLayout.LayoutParams(0, -2, 1));
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox = new EditText(this);
+        searchBox.setHint("장소·주소 검색 (예: 강남역) 또는 좌표");
+        searchBox.setTextSize(15);
+        searchBox.setSingleLine(true);
+        searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        top.addView(searchBox, new LinearLayout.LayoutParams(0, -2, 1));
         Button go = new Button(this);
-        go.setText("찾기");
-        go.setOnClickListener(v -> jumpTo(coord.getText().toString()));
-        coord.setOnEditorActionListener((v, id, e) -> {
-            jumpTo(coord.getText().toString());
+        go.setText("🔍");
+        go.setOnClickListener(v -> search(searchBox.getText().toString()));
+        searchBox.setOnEditorActionListener((v, id, e) -> {
+            search(searchBox.getText().toString());
             return true;
         });
-        top.addView(go);
+        top.addView(go, new LinearLayout.LayoutParams(dp(56), -2));
         root.addView(top);
 
-        // 지도
+        // 지도: CARTO Voyager 고해상도(@2x) 타일 → 글씨가 또렷하고 읽기 좋은 크기
         map = new MapView(this);
-        map.setTileSource(TileSourceFactory.MAPNIK);
+        map.setTileSource(new XYZTileSource("CartoVoyager2x", 0, 20, 512, "@2x.png",
+                new String[]{
+                        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+                        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+                        "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
+                        "https://d.basemaps.cartocdn.com/rastertiles/voyager/"},
+                "© OpenStreetMap contributors © CARTO"));
+        map.setTilesScaledToDpi(true);
+        map.setTilesScaleFactor(0.5f); // 512px 타일을 256dp로 그림
         map.setMultiTouchControls(true);
+        map.getZoomController().setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT);
+        map.getOverlays().add(new CopyrightOverlay(this));
         map.getController().setZoom(17.0);
         GeoPoint start = new GeoPoint(MockService.lat, MockService.lng);
         map.getController().setCenter(start);
@@ -212,9 +239,148 @@ public class MainActivity extends Activity {
     private void pick(GeoPoint p) {
         picked = p;
         target.setPosition(p);
+        target.setTitle("목표 지점");
+        target.closeInfoWindow();
         target.setSnippet(fmt(p.getLatitude(), p.getLongitude()));
         if (!map.getOverlays().contains(target)) map.getOverlays().add(target);
         map.invalidate();
+    }
+
+    // ---------- 장소 검색 (OpenStreetMap Nominatim → 없으면 Photon) ----------
+
+    private static class Place {
+        String name, addr;
+        double lat, lng;
+    }
+
+    private void search(String q) {
+        final String query = q.trim();
+        if (query.isEmpty()) return;
+        if (query.matches("^-?\\d+(\\.\\d+)?[,\\s]+-?\\d+(\\.\\d+)?$")) {
+            jumpTo(query);
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
+        Toast.makeText(this, "검색 중…", Toast.LENGTH_SHORT).show();
+        final double cLat = map.getMapCenter().getLatitude();
+        final double cLng = map.getMapCenter().getLongitude();
+        new Thread(() -> {
+            List<Place> res = new ArrayList<>();
+            try { res = nominatim(query, cLat, cLng); } catch (Exception ignored) {}
+            if (res.isEmpty()) {
+                try { res = photon(query, cLat, cLng); } catch (Exception ignored) {}
+            }
+            final List<Place> out = res;
+            runOnUiThread(() -> showResults(out));
+        }).start();
+    }
+
+    private static String httpGet(String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(10000);
+        c.setRequestProperty("User-Agent", "FlyMove/1.0 (personal Android app)");
+        c.setRequestProperty("Accept-Language", "ko,en");
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static List<Place> nominatim(String q, double lat, double lng) throws Exception {
+        // 현재 지도 주변(±1도)을 우선으로 하되 밖의 결과도 허용
+        String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15&accept-language=ko"
+                + "&viewbox=" + (lng - 1) + "," + (lat + 1) + "," + (lng + 1) + "," + (lat - 1)
+                + "&q=" + URLEncoder.encode(q, "UTF-8");
+        JSONArray arr = new JSONArray(httpGet(url));
+        List<Place> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            Place p = new Place();
+            p.lat = Double.parseDouble(o.getString("lat"));
+            p.lng = Double.parseDouble(o.getString("lon"));
+            String disp = o.optString("display_name", "");
+            p.name = o.optString("name", "");
+            if (p.name.isEmpty()) p.name = disp.split(",")[0].trim();
+            p.addr = shortAddr(disp, p.name);
+            out.add(p);
+        }
+        return out;
+    }
+
+    private static List<Place> photon(String q, double lat, double lng) throws Exception {
+        String url = "https://photon.komoot.io/api/?limit=15&lat=" + lat + "&lon=" + lng
+                + "&q=" + URLEncoder.encode(q, "UTF-8");
+        JSONArray feats = new JSONObject(httpGet(url)).getJSONArray("features");
+        List<Place> out = new ArrayList<>();
+        for (int i = 0; i < feats.length(); i++) {
+            JSONObject f = feats.getJSONObject(i);
+            JSONArray xy = f.getJSONObject("geometry").getJSONArray("coordinates");
+            JSONObject pr = f.getJSONObject("properties");
+            Place p = new Place();
+            p.lng = xy.getDouble(0);
+            p.lat = xy.getDouble(1);
+            p.name = pr.optString("name", pr.optString("street", q));
+            StringBuilder a = new StringBuilder();
+            for (String k : new String[]{"city", "district", "street", "housenumber"}) {
+                String v = pr.optString(k, "");
+                if (!v.isEmpty()) a.append(a.length() > 0 ? " " : "").append(v);
+            }
+            p.addr = a.toString();
+            out.add(p);
+        }
+        return out;
+    }
+
+    /** "강남역, 강남대로, 역삼동, 강남구, 서울특별시, 06232, 대한민국" → "서울특별시 강남구 역삼동 강남대로" */
+    private static String shortAddr(String disp, String name) {
+        String[] parts = disp.split(",");
+        List<String> keep = new ArrayList<>();
+        for (String raw : parts) {
+            String t = raw.trim();
+            if (t.isEmpty() || t.equals(name) || t.equals("대한민국") || t.matches("\\d{5}")) continue;
+            keep.add(0, t); // 큰 단위부터
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String t : keep) sb.append(sb.length() > 0 ? " " : "").append(t);
+        String s = sb.toString();
+        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
+    }
+
+    private void showResults(final List<Place> res) {
+        if (isFinishing()) return;
+        if (res.isEmpty()) {
+            Toast.makeText(this, "검색 결과가 없어요. 동네 이름이나 역 이름을 함께 넣어 보세요.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (res.size() == 1) {
+            goPlace(res.get(0));
+            return;
+        }
+        String[] items = new String[res.size()];
+        for (int i = 0; i < items.length; i++) {
+            Place p = res.get(i);
+            items[i] = p.addr.isEmpty() ? p.name : p.name + "\n   " + p.addr;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("검색 결과")
+                .setItems(items, (d, which) -> goPlace(res.get(which)))
+                .setNegativeButton("닫기", null)
+                .show();
+    }
+
+    private void goPlace(Place p) {
+        GeoPoint g = new GeoPoint(p.lat, p.lng);
+        map.getController().setZoom(17.5);
+        map.getController().animateTo(g);
+        pick(g);
+        target.setTitle(p.name);
     }
 
     private void jumpTo(String s) {
