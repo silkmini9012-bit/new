@@ -31,6 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.osmdroid.config.Configuration;
+import org.osmdroid.config.IConfigurationProvider;
 import org.osmdroid.events.MapEventsReceiver;
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 import org.osmdroid.util.GeoPoint;
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
         }
         MockService.speedIdx = sp.getInt("speed", 0);
 
-        Configuration cfg = Configuration.getInstance();
+        IConfigurationProvider cfg = Configuration.getInstance();
         cfg.load(this, sp);
         cfg.setUserAgentValue(getPackageName());
         File base = new File(getCacheDir(), "osmdroid");
