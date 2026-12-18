@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.silk.flymove'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.silk.flymove'
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
+        versionName "1.0.${System.getenv('VERSION_CODE') ?: '1'}"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // 개인용: CI에 고정 저장된 디버그 키로 서명해 바로 설치·업데이트 가능
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    // 지도: OpenStreetMap (API 키 불필요)
+    implementation 'org.osmdroid:osmdroid-android:6.1.18'
+}

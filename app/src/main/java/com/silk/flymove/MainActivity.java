@@ -1,0 +1,379 @@
+package com.silk.flymove;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.BitmapDrawable;
+import android.location.Criteria;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.osmdroid.config.Configuration;
+import org.osmdroid.events.MapEventsReceiver;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.MapEventsOverlay;
+import org.osmdroid.views.overlay.Marker;
+
+import java.io.File;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    private MapView map;
+    private Marker target, current;
+    private GeoPoint picked;
+    private TextView status;
+    private SharedPreferences sp;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            h.postDelayed(this, 400);
+        }
+    };
+
+    private int dp(float v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        sp = MockService.prefs(this);
+        if (!MockService.running) {
+            MockService.lat = Double.parseDouble(sp.getString("lat", "37.5665"));
+            MockService.lng = Double.parseDouble(sp.getString("lng", "126.9780"));
+        }
+        MockService.speedIdx = sp.getInt("speed", 0);
+
+        Configuration cfg = Configuration.getInstance();
+        cfg.load(this, sp);
+        cfg.setUserAgentValue(getPackageName());
+        File base = new File(getCacheDir(), "osmdroid");
+        cfg.setOsmdroidBasePath(base);
+        cfg.setOsmdroidTileCache(new File(base, "tiles"));
+
+        setContentView(buildUi());
+        askBasicPermissions();
+    }
+
+    // ---------- 화면 ----------
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        // 좌표 입력줄
+        LinearLayout top = new LinearLayout(this);
+        top.setPadding(dp(8), dp(6), dp(8), dp(2));
+        final EditText coord = new EditText(this);
+        coord.setHint("위도,경도  예) 37.5665,126.9780");
+        coord.setSingleLine(true);
+        coord.setImeOptions(EditorInfo.IME_ACTION_GO);
+        top.addView(coord, new LinearLayout.LayoutParams(0, -2, 1));
+        Button go = new Button(this);
+        go.setText("찾기");
+        go.setOnClickListener(v -> jumpTo(coord.getText().toString()));
+        coord.setOnEditorActionListener((v, id, e) -> {
+            jumpTo(coord.getText().toString());
+            return true;
+        });
+        top.addView(go);
+        root.addView(top);
+
+        // 지도
+        map = new MapView(this);
+        map.setTileSource(TileSourceFactory.MAPNIK);
+        map.setMultiTouchControls(true);
+        map.getController().setZoom(17.0);
+        GeoPoint start = new GeoPoint(MockService.lat, MockService.lng);
+        map.getController().setCenter(start);
+
+        current = new Marker(map);
+        current.setIcon(new BitmapDrawable(getResources(), dot()));
+        current.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER);
+        current.setInfoWindow(null);
+        current.setPosition(start);
+
+        target = new Marker(map);
+        target.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
+        target.setTitle("목표 지점");
+
+        map.getOverlays().add(new MapEventsOverlay(new MapEventsReceiver() {
+            @Override
+            public boolean singleTapConfirmedHelper(GeoPoint p) {
+                pick(p);
+                return true;
+            }
+
+            @Override
+            public boolean longPressHelper(GeoPoint p) {
+                pick(p);
+                return true;
+            }
+        }));
+        map.getOverlays().add(current);
+        root.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // 상태
+        status = new TextView(this);
+        status.setPadding(dp(12), dp(6), dp(12), dp(2));
+        status.setTextSize(13);
+        root.addView(status);
+
+        // 속도
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+        row1.setPadding(dp(8), 0, dp(8), 0);
+        TextView sl = new TextView(this);
+        sl.setText("속도");
+        sl.setPadding(dp(4), 0, dp(8), 0);
+        row1.addView(sl);
+        Spinner speed = new Spinner(this);
+        String[] labels = new String[Speeds.KMH.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = Speeds.label(i);
+        speed.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+        speed.setSelection(MockService.speedIdx);
+        speed.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
+                MockService.speedIdx = pos;
+                sp.edit().putInt("speed", pos).apply();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> a) {}
+        });
+        row1.addView(speed, new LinearLayout.LayoutParams(0, -2, 1));
+        Button joy = new Button(this);
+        joy.setText("🕹 조이스틱");
+        joy.setOnClickListener(v -> toggleJoystick());
+        row1.addView(joy);
+        root.addView(row1);
+
+        // 동작 버튼
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setPadding(dp(8), 0, dp(8), dp(8));
+        Button tp = new Button(this);
+        tp.setText("순간이동");
+        tp.setOnClickListener(v -> teleport());
+        Button walk = new Button(this);
+        walk.setText("걸어가기");
+        walk.setOnClickListener(v -> walk());
+        Button stop = new Button(this);
+        stop.setText("정지");
+        stop.setOnClickListener(v -> stopMock());
+        LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(0, -2, 1);
+        row2.addView(tp, w);
+        row2.addView(walk, new LinearLayout.LayoutParams(0, -2, 1));
+        row2.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(row2);
+        return root;
+    }
+
+    private Bitmap dot() {
+        int s = dp(22);
+        Bitmap bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        c.drawCircle(s / 2f, s / 2f, s / 2f, p);
+        p.setColor(0xFF1E88E5);
+        c.drawCircle(s / 2f, s / 2f, s / 2f - dp(3), p);
+        return bm;
+    }
+
+    private void pick(GeoPoint p) {
+        picked = p;
+        target.setPosition(p);
+        target.setSnippet(fmt(p.getLatitude(), p.getLongitude()));
+        if (!map.getOverlays().contains(target)) map.getOverlays().add(target);
+        map.invalidate();
+    }
+
+    private void jumpTo(String s) {
+        String[] parts = s.trim().split("[,\\s]+");
+        try {
+            double la = Double.parseDouble(parts[0]);
+            double lo = Double.parseDouble(parts[1]);
+            if (Math.abs(la) > 90 || Math.abs(lo) > 180) throw new IllegalArgumentException();
+            GeoPoint p = new GeoPoint(la, lo);
+            map.getController().animateTo(p);
+            pick(p);
+        } catch (Exception e) {
+            Toast.makeText(this, "좌표 형식: 37.5665,126.9780", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static String fmt(double la, double lo) {
+        return String.format(Locale.US, "%.6f, %.6f", la, lo);
+    }
+
+    private void refresh() {
+        GeoPoint now = new GeoPoint(MockService.lat, MockService.lng);
+        current.setPosition(now);
+        map.invalidate();
+        if (MockService.running) {
+            String mode = MockService.walking ? "목표로 이동 중" : (MockService.joyShown ? "조이스틱 켜짐" : "제자리");
+            status.setText("● 실행 중 · " + mode + "\n" + fmt(MockService.lat, MockService.lng));
+        } else {
+            status.setText("○ 정지됨 · 지도를 눌러 목표를 고른 뒤 ‘순간이동’\n" + fmt(MockService.lat, MockService.lng));
+        }
+    }
+
+    // ---------- 동작 ----------
+
+    private GeoPoint targetOrCenter() {
+        if (picked != null) return picked;
+        return new GeoPoint(map.getMapCenter().getLatitude(), map.getMapCenter().getLongitude());
+    }
+
+    private void send(Intent i) {
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
+    }
+
+    private void teleport() {
+        if (!ready()) return;
+        GeoPoint p = targetOrCenter();
+        send(new Intent(this, MockService.class).setAction(MockService.A_TELEPORT)
+                .putExtra(MockService.X_LAT, p.getLatitude())
+                .putExtra(MockService.X_LNG, p.getLongitude()));
+    }
+
+    private void walk() {
+        if (picked == null) {
+            Toast.makeText(this, "먼저 지도에서 목표 지점을 눌러 주세요", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!ready()) return;
+        send(new Intent(this, MockService.class).setAction(MockService.A_WALK)
+                .putExtra(MockService.X_START_LAT, MockService.lat)
+                .putExtra(MockService.X_START_LNG, MockService.lng)
+                .putExtra(MockService.X_LAT, picked.getLatitude())
+                .putExtra(MockService.X_LNG, picked.getLongitude()));
+    }
+
+    private void stopMock() {
+        stopService(new Intent(this, MockService.class));
+    }
+
+    private void toggleJoystick() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("다른 앱 위에 표시")
+                    .setMessage("게임 화면 위에 조이스틱을 띄우려면 이 권한이 필요해요.")
+                    .setPositiveButton("설정 열기", (d, w) -> startActivity(new Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("닫기", null)
+                    .show();
+            return;
+        }
+        if (!ready()) return;
+        // 아직 실행 전이면 지금 위치에서 시작
+        send(new Intent(this, MockService.class).setAction(MockService.A_JOY)
+                .putExtra(MockService.X_START_LAT, MockService.lat)
+                .putExtra(MockService.X_START_LNG, MockService.lng));
+    }
+
+    // ---------- 권한·설정 확인 ----------
+
+    private void askBasicPermissions() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.POST_NOTIFICATIONS}, 1);
+        } else if (Build.VERSION.SDK_INT >= 23) {
+            requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        }
+    }
+
+    private boolean ready() {
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "위치 권한을 허용해 주세요", Toast.LENGTH_SHORT).show();
+            askBasicPermissions();
+            return false;
+        }
+        if (MockService.running) return true;
+        if (!isMockApp()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("모의 위치 앱 설정 필요")
+                    .setMessage("설정 → 개발자 옵션 → ‘모의 위치 앱 선택’에서 FlyMove를 골라 주세요.\n\n"
+                            + "개발자 옵션이 안 보이면: 설정 → 휴대전화 정보 → 소프트웨어 정보에서 ‘빌드번호’를 7번 누르세요.")
+                    .setPositiveButton("개발자 옵션 열기", (d, w) -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                        } catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_SETTINGS));
+                        }
+                    })
+                    .setNegativeButton("닫기", null)
+                    .show();
+            return false;
+        }
+        return true;
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean isMockApp() {
+        LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+        String test = "flymove_check";
+        try {
+            lm.addTestProvider(test, false, false, false, false, true, true, true,
+                    Criteria.POWER_LOW, Criteria.ACCURACY_FINE);
+        } catch (SecurityException e) {
+            return false;
+        } catch (Exception e) {
+            return true; // 다른 이유의 실패는 서비스 쪽에서 다시 확인
+        }
+        try { lm.removeTestProvider(test); } catch (Exception ignored) {}
+        return true;
+    }
+
+    // ---------- 생명주기 ----------
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        map.onResume();
+        h.post(tick);
+    }
+
+    @Override
+    protected void onPause() {
+        h.removeCallbacks(tick);
+        map.onPause();
+        super.onPause();
+    }
+}
