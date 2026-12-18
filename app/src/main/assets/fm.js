@@ -58,7 +58,6 @@
       var old = document.querySelectorAll('.__fmhl');
       for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
       e.classList.add('__fmhl');
-      e.scrollIntoView({ block: 'center' });
       return true;
     },
     // 라벨 근처 '복사' 버튼 표시 (키가 가려져 있을 때)
@@ -174,6 +173,10 @@
       var m = t.match(/네이티브 ?앱 ?키[^0-9a-f]{0,80}([0-9a-f]{32})/i);
       return m ? m[1] : '';
     },
+    unmark: function () {
+      var old = document.querySelectorAll('.__fmhl');
+      for (var i = 0; i < old.length; i++) old[i].classList.remove('__fmhl');
+    },
     state: function () {
       var t = document.body ? document.body.innerText : '';
       return {
@@ -182,11 +185,21 @@
         n: this.nativeKey(),
         t: t.slice(0, 20000),
         dlg: scope() !== document,
+        iv: Array.prototype.map.call(document.querySelectorAll('input,textarea'), function (e) { return e.value || ''; }).join('\n').slice(0, 4000),
+        lc: (window.__fmClick || {}).t || '',
+        la: Date.now() - ((window.__fmClick || {}).at || 0),
         f: !!(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))
       };
     }
   };
   window.__fm = fm;
+
+  // 사용자가 무엇을 눌렀는지만 기록 (앱은 아무것도 누르지 않음)
+  window.__fmClick = { t: '', at: 0 };
+  document.addEventListener('click', function (ev) {
+    var c = ev.target && ev.target.closest ? (ev.target.closest('button,a,[role=button]') || ev.target) : ev.target;
+    window.__fmClick = { t: c ? txt(c).slice(0, 20) : '', at: Date.now() };
+  }, true);
 
   var st = document.createElement('style');
   st.textContent =

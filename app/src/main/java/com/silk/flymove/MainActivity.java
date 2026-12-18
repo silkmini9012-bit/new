@@ -411,9 +411,9 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (HttpError e) {
-            if (e.code == 401) throw new KakaoError("카카오 연결이 풀렸어요. 🔍 버튼을 길게 누르고 [자동으로 연결하기]를 눌러 주세요.");
+            if (e.code == 401) throw new KakaoError("카카오 연결이 풀렸어요. 🔍 버튼을 길게 누르고 [연결 안내 시작]을 눌러 주세요.");
             if (e.code == 403) {
-                throw new KakaoError("카카오맵 사용이 아직 꺼져 있어요. 🔍 버튼을 길게 누르고 [자동으로 연결하기]를 눌러 주세요."
+                throw new KakaoError("카카오맵 사용이 아직 꺼져 있어요. 🔍 버튼을 길게 누르고 [연결 안내 시작]을 눌러 주세요."
                         + " (지금은 간단 검색으로 찾아요)");
             }
             if (e.code == 429) throw new KakaoError("카카오 검색 하루 한도를 넘었어요. OpenStreetMap으로 검색합니다.");
@@ -429,14 +429,15 @@ public class MainActivity extends Activity {
     private void offerKakaoSetup(final String thenSearch) {
         TextView tv = new TextView(this);
         tv.setText("카카오맵 지도와 카카오 검색을 쓰려면\n카카오에 한 번 연결해야 해요.\n\n"
-                + "카카오 로그인만 해 주시면\n나머지는 앱이 알아서 해요.\n(3~5분 걸려요)");
+                + "카카오 개발자 화면을 열고, 지금 어디에 있는지\n"
+                + "어디를 눌러야 하는지 한 단계씩 알려 드려요.\n(5분쯤 걸려요)");
         tv.setTextSize(20);
         tv.setTextColor(0xFF000000);
         tv.setPadding(dp(24), dp(20), dp(24), dp(4));
         new AlertDialog.Builder(this)
                 .setTitle("카카오맵 연결")
                 .setView(tv)
-                .setPositiveButton("자동으로 연결하기", (d, w) -> {
+                .setPositiveButton("연결 안내 시작", (d, w) -> {
                     pendingQuery = thenSearch;
                     startActivityForResult(new Intent(this, KakaoSetupActivity.class), REQ_KAKAO);
                 })
