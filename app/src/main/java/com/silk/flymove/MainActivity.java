@@ -247,7 +247,7 @@ public class MainActivity extends Activity {
     // ---------- 장소 검색 (OpenStreetMap Nominatim → 없으면 Photon) ----------
 
     private static class Place {
-        String name, addr;
+        String name, addr, cat = "";
         double lat, lng;
     }
 
@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
             jumpTo(query);
             return;
         }
+        lastQuery = query;
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(searchBox.getWindowToken(), 0);
         Toast.makeText(this, "검색 중…", Toast.LENGTH_SHORT).show();
@@ -354,7 +355,12 @@ public class MainActivity extends Activity {
                 String road = d.optString("road_address_name", "");
                 p.addr = road.isEmpty() ? d.optString("address_name", "") : road;
                 String cat = d.optString("category_group_name", "");
-                if (!cat.isEmpty()) p.addr = cat + " · " + p.addr;
+                if (cat.isEmpty()) {
+                    String full = d.optString("category_name", "");
+                    int gt = full.lastIndexOf('>');
+                    cat = gt >= 0 ? full.substring(gt + 1).trim() : full.trim();
+                }
+                p.cat = cat;
                 p.lng = Double.parseDouble(d.getString("x"));
                 p.lat = Double.parseDouble(d.getString("y"));
                 out.add(p);
@@ -515,26 +521,164 @@ public class MainActivity extends Activity {
         return s.length() > 60 ? s.substring(0, 60) + "…" : s;
     }
 
+    private String lastQuery = "";
+
+    private static double distM(double la1, double lo1, double la2, double lo2) {
+        double r = 6371000, dLa = Math.toRadians(la2 - la1), dLo = Math.toRadians(lo2 - lo1);
+        double h = Math.sin(dLa / 2) * Math.sin(dLa / 2)
+                + Math.cos(Math.toRadians(la1)) * Math.cos(Math.toRadians(la2)) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+        return 2 * r * Math.asin(Math.sqrt(h));
+    }
+
+    private static String distText(double m) {
+        if (m < 1000) return Math.round(m) + "m";
+        if (m < 100000) return String.format(Locale.US, "%.1fkm", m / 1000);
+        return Math.round(m / 1000) + "km";
+    }
+
+    /** 검색 결과: 큰 글씨 카드 목록. 카드를 누르면 지도에서 보기, [순간이동]은 바로 이동 */
     private void showResults(final List<Place> res) {
         if (isFinishing()) return;
         if (res.isEmpty()) {
             Toast.makeText(this, "검색 결과가 없어요. 지역 이름을 함께 넣어 보세요. (예: 강남 스타벅스)", Toast.LENGTH_LONG).show();
             return;
         }
-        if (res.size() == 1) {
-            goPlace(res.get(0));
-            return;
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF2F3F5);
+
+        // 머리말
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(0xFFFFFFFF);
+        head.setPadding(dp(18), dp(14), dp(8), dp(14));
+        TextView title = new TextView(this);
+        title.setText("‘" + lastQuery + "’ 검색 결과 " + res.size() + "곳");
+        title.setTextSize(20);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTextColor(0xFF111111);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = new Button(this);
+        close.setText("닫기");
+        close.setTextSize(16);
+        close.setOnClickListener(v -> dlg.dismiss());
+        head.addView(close);
+        root.addView(head);
+        TextView hint = new TextView(this);
+        hint.setText("정확한 순서예요 · 거리는 지금 보는 지도 가운데 기준이에요");
+        hint.setTextSize(14);
+        hint.setTextColor(0xFF666666);
+        hint.setPadding(dp(18), dp(8), dp(18), dp(4));
+        root.addView(hint);
+
+        // 거리는 지금 보는 지도 가운데 기준
+        final double cLa = map.getMapCenter().getLatitude(), cLo = map.getMapCenter().getLongitude();
+
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(12), dp(4), dp(12), dp(16));
+        for (int i = 0; i < res.size(); i++) {
+            final Place p = res.get(i);
+            LinearLayout cardV = new LinearLayout(this);
+            cardV.setOrientation(LinearLayout.VERTICAL);
+            cardV.setPadding(dp(16), dp(14), dp(12), dp(12));
+            android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+            cbg.setColor(0xFFFFFFFF);
+            cbg.setCornerRadius(dp(14));
+            cardV.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x22000000), cbg, null));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.topMargin = dp(10);
+
+            // 1줄: 번호 + 이름 + 거리
+            LinearLayout r1 = new LinearLayout(this);
+            r1.setGravity(Gravity.CENTER_VERTICAL);
+            TextView num = new TextView(this);
+            num.setText(String.valueOf(i + 1));
+            num.setTextSize(14);
+            num.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            num.setTextColor(0xFFFFFFFF);
+            num.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable nb = new android.graphics.drawable.GradientDrawable();
+            nb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            nb.setColor(0xFF1E88E5);
+            num.setBackground(nb);
+            r1.addView(num, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            TextView nm = new TextView(this);
+            nm.setText(p.name);
+            nm.setTextSize(20);
+            nm.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            nm.setTextColor(0xFF111111);
+            nm.setPadding(dp(10), 0, dp(8), 0);
+            r1.addView(nm, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView ds = new TextView(this);
+            ds.setText(distText(distM(cLa, cLo, p.lat, p.lng)));
+            ds.setTextSize(15);
+            ds.setTextColor(0xFF1E88E5);
+            r1.addView(ds);
+            cardV.addView(r1);
+
+            // 2줄: 분류 꼬리표 + 주소
+            LinearLayout r2 = new LinearLayout(this);
+            r2.setGravity(Gravity.CENTER_VERTICAL);
+            r2.setPadding(dp(38), dp(6), 0, 0);
+            if (!p.cat.isEmpty()) {
+                TextView cat = new TextView(this);
+                cat.setText(p.cat);
+                cat.setTextSize(13);
+                cat.setTextColor(0xFF37474F);
+                cat.setPadding(dp(8), dp(2), dp(8), dp(2));
+                android.graphics.drawable.GradientDrawable tb = new android.graphics.drawable.GradientDrawable();
+                tb.setColor(0xFFE3EBF0);
+                tb.setCornerRadius(dp(8));
+                cat.setBackground(tb);
+                r2.addView(cat);
+            }
+            TextView ad = new TextView(this);
+            ad.setText(p.addr);
+            ad.setTextSize(15);
+            ad.setTextColor(0xFF555555);
+            ad.setPadding(p.cat.isEmpty() ? 0 : dp(8), 0, 0, 0);
+            r2.addView(ad, new LinearLayout.LayoutParams(0, -2, 1));
+            cardV.addView(r2);
+
+            // 3줄: 버튼
+            LinearLayout r3 = new LinearLayout(this);
+            r3.setGravity(Gravity.END);
+            r3.setPadding(0, dp(8), 0, 0);
+            Button see = new Button(this);
+            see.setText("📍 지도에서 보기");
+            see.setTextSize(15);
+            see.setOnClickListener(v -> {
+                dlg.dismiss();
+                goPlace(p);
+            });
+            Button tp = new Button(this);
+            tp.setText("⚡ 여기로 순간이동");
+            tp.setTextSize(15);
+            tp.setTextColor(0xFFFFFFFF);
+            tp.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF1E88E5));
+            tp.setOnClickListener(v -> {
+                dlg.dismiss();
+                goPlace(p);
+                teleport();
+            });
+            r3.addView(see);
+            r3.addView(tp);
+            cardV.addView(r3);
+
+            cardV.setOnClickListener(v -> {
+                dlg.dismiss();
+                goPlace(p);
+            });
+            list.addView(cardV, clp);
         }
-        String[] items = new String[res.size()];
-        for (int i = 0; i < items.length; i++) {
-            Place p = res.get(i);
-            items[i] = p.addr.isEmpty() ? p.name : p.name + "\n   " + p.addr;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("검색 결과")
-                .setItems(items, (d, which) -> goPlace(res.get(which)))
-                .setNegativeButton("닫기", null)
-                .show();
+        sv.addView(list);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        dlg.setContentView(root);
+        dlg.show();
     }
 
     private void goPlace(Place p) {
