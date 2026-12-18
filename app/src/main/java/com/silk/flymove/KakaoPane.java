@@ -47,7 +47,7 @@ class KakaoPane implements MapPane {
 
             @Override
             public void onMapError(Exception e) {
-                String why = e == null ? "" : e.toString();
+                String why = describe(e);
                 act.runOnUiThread(() -> err.onMapFailed(why));
             }
         }, new KakaoMapReadyCallback() {
@@ -67,6 +67,18 @@ class KakaoPane implements MapPane {
                 return 17;
             }
         });
+    }
+
+    /** 오류 내용 + (있으면) 오류 코드 */
+    static String describe(Exception e) {
+        if (e == null) return "알 수 없는 오류";
+        StringBuilder sb = new StringBuilder(e.getClass().getSimpleName());
+        try {
+            Object code = e.getClass().getMethod("getErrorCode").invoke(e);
+            sb.append(" (코드 ").append(code).append(")");
+        } catch (Exception ignored) {}
+        if (e.getMessage() != null) sb.append(": ").append(e.getMessage());
+        return sb.toString();
     }
 
     private void ready() {

@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
     private android.widget.FrameLayout mapHolder;
     private TextView mapBadge;
     private double[] picked; // {위도, 경도}
-    private boolean usingKakao;
+    private boolean usingKakao, kakaoBlocked;
     private TextView status;
     private EditText searchBox;
     private SharedPreferences sp;
@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
         String nk = sp.getString("kakao_native", "");
         boolean hashOk = Pins.keyHash(this).equals(sp.getString("kakao_native_hash", ""));
         usingKakao = false;
-        if (!nk.isEmpty() && hashOk) {
+        if (!nk.isEmpty() && hashOk && !kakaoBlocked) {
             try {
                 com.kakao.vectormap.KakaoMapSdk.init(getApplicationContext(), nk);
                 map = new KakaoPane(this, c[0], c[1], why -> kakaoFailed(why));
@@ -230,17 +230,41 @@ public class MainActivity extends Activity {
     private void kakaoFailed(String why) {
         if (!usingKakao || isFinishing()) return;
         usingKakao = false;
-        sp.edit().putString("kakao_native_hash", "").apply(); // 다시 등록하도록
-        map.onPause();
-        map.onDestroy();
-        map = null;
+        kakaoBlocked = true; // 이번 실행에서는 기본 지도로
         buildMap();
+
+        String nk = sp.getString("kakao_native", "");
+        String reason;
+        if (why.contains("401") || why.toLowerCase(Locale.ROOT).contains("unauthorized")
+                || why.contains("Auth")) {
+            reason = "카카오가 이 앱을 아직 알아보지 못했어요.\n"
+                    + "보통 ‘키 해시’ 등록이 안 됐거나, 등록한 지 얼마 안 돼서예요.\n"
+                    + "등록했다면 5~10분 뒤 [다시 시도]를 눌러 보세요.";
+        } else if (why.contains("403")) {
+            reason = "카카오맵 사용이 꺼져 있거나 사용 권한이 없어요.\n[다시 연결하기]로 카카오맵 켜기를 확인해 주세요.";
+        } else {
+            reason = "카카오맵을 여는 중에 문제가 생겼어요.";
+        }
+        TextView tv = new TextView(this);
+        tv.setTextSize(17);
+        tv.setTextColor(0xFF000000);
+        tv.setPadding(dp(24), dp(12), dp(24), 0);
+        tv.setTextIsSelectable(true);
+        tv.setText(reason + "\n\n"
+                + "── 확인용 정보 (이 화면을 캡처해 주세요) ──\n"
+                + "오류: " + why + "\n"
+                + "패키지명: " + getPackageName() + "\n"
+                + "키 해시: " + Pins.keyHash(this) + "\n"
+                + "네이티브 앱 키: " + (nk.length() > 8 ? nk.substring(0, 6) + "…" + nk.substring(nk.length() - 4) : "(없음)"));
         new AlertDialog.Builder(this)
-                .setTitle("카카오맵 연결이 안 됐어요")
-                .setMessage("카카오 쪽에 이 앱 등록이 아직 안 됐거나 바뀌었어요.\n\n"
-                        + "[다시 연결하기]를 누르면 앱이 안내해 드려요.\n그동안은 기본 지도를 보여 드릴게요.")
-                .setPositiveButton("다시 연결하기", (d, w) -> offerKakaoSetup(null))
-                .setNegativeButton("나중에", null)
+                .setTitle("카카오맵이 열리지 않았어요")
+                .setView(tv)
+                .setPositiveButton("다시 시도", (d, w) -> {
+                    kakaoBlocked = false;
+                    buildMap();
+                })
+                .setNeutralButton("다시 연결하기", (d, w) -> offerKakaoSetup(null))
+                .setNegativeButton("닫기", null)
                 .show();
     }
 
@@ -429,6 +453,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_KAKAO && res == RESULT_OK) {
             Toast.makeText(this, "카카오 연결이 끝났어요", Toast.LENGTH_SHORT).show();
+            kakaoBlocked = false;
             buildMap();
             if (pendingQuery != null) {
                 String q = pendingQuery;
